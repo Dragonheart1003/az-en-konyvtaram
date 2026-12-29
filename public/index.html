@@ -412,28 +412,7 @@
             gap: 8px;
             margin-top: 10px;
         }
-    
-        /* Reszponzív nézet: fekvő telefonon és nagyobb kijelzőn használja ki a rendelkezésre álló helyet. */
-        @media (orientation: landscape) and (min-width: 560px), (min-width: 760px) {
-            body { align-items: stretch; }
-            .header-banner { width: 100%; max-width: none; }
-            .header-banner img { width: 100%; max-height: 34vh; object-fit: cover; object-position: center; }
-            .top-nav { width: 100%; max-width: none; padding-left: max(16px, calc((100vw - 1200px) / 2)); padding-right: max(16px, calc((100vw - 1200px) / 2)); }
-            .menu-list { width: min(94%, 1200px); max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
-            .view-section { width: min(96%, 1200px); max-width: none; }
-            .quote-card { max-width: 100%; }
-        }
-
-        @media (orientation: landscape) and (max-height: 520px) {
-            body { padding-bottom: 12px; }
-            .header-banner img { max-height: 25vh; }
-            .top-nav { margin-bottom: 8px; padding-top: 7px; padding-bottom: 7px; }
-            .menu-list { gap: 8px; }
-            .menu-card { padding: 9px 13px; }
-            .view-section { padding: 12px; }
-        }
-    
-</style>
+    </style>
 </head>
 <body>
 
@@ -555,16 +534,6 @@
         <div class="form-group">
             <label>Szerző *</label>
             <input type="text" id="b-author" class="form-control" required>
-        </div>
-        <div class="row-2">
-            <div class="form-group">
-                <label>Kiadó</label>
-                <input type="text" id="b-publisher" class="form-control" placeholder="Kiadó neve">
-            </div>
-            <div class="form-group">
-                <label>ISBN</label>
-                <input type="text" id="b-isbn" class="form-control" placeholder="ISBN szám">
-            </div>
         </div>
         <div class="row-2">
             <div class="form-group">
@@ -777,11 +746,42 @@
                     if ((!previous.language || previous.language !== 'hu') && item.language === 'hu') previous.language = 'hu';
                     if (!previous.isbn && item.isbn) previous.isbn = item.isbn;
                     if (!previous.publisher && item.publisher) previous.publisher = item.publisher;
-                    if (!previous.molyUrl && item.molyUrl) previous.molyUrl = item.molyUrl;
+                    if (!previous.url && item.url) previous.url = item.url;
+                    // Ha ugyanaz a könyv a Moly.hu-n is megvan, a magyar katalógus adatait részesítjük előnyben.
+                    if (item.source === 'Moly.hu') previous.source = 'Moly.hu';
                 }
             };
 
             try {
+                // Elsőként a Moly.hu magyar könyvkatalógusát kérdezzük le a Netlify Functionön keresztül.
+                // A funkció hiánya vagy hibája nem akadályozza meg a Google Books és Open Library keresést.
+                try {
+                    const molyEndpoint = `/.netlify/functions/moly-search?q=${encodeURIComponent(rawQ)}&type=${encodeURIComponent(type)}`;
+                    const molyResponse = await fetch(molyEndpoint, { headers: { 'Accept': 'application/json' } });
+                    if (molyResponse.ok) {
+                        const molyData = await molyResponse.json();
+                        (molyData.items || []).forEach(book => {
+                            addItem({
+                                title: book.title || 'Ismeretlen cím',
+                                author: book.author || 'Ismeretlen szerző',
+                                pages: book.pages || '',
+                                series: book.series || '',
+                                vol: book.vol || book.volume || '',
+                                cover: book.cover || '',
+                                language: 'hu',
+                                isbn: book.isbn || '',
+                                publisher: book.publisher || '',
+                                url: book.url || '',
+                                source: 'Moly.hu'
+                            });
+                        });
+                    } else {
+                        console.warn('Moly.hu keresés sikertelen:', molyResponse.status);
+                    }
+                } catch (molyError) {
+                    console.warn('Moly.hu keresési ág sikertelen:', molyError);
+                }
+
                 // A Google Books nyelvi szűrője sok magyar kiadást kihagyhat, ezért szűrés nélkül is keresünk.
                 const googleQueries = [];
                 if (type === 'isbn') {
@@ -811,7 +811,6 @@
                                 cover: info.imageLinks?.thumbnail ? info.imageLinks.thumbnail.replace('http:', 'https:') : '',
                                 language: (info.language || '').toLowerCase(),
                                 isbn: (info.industryIdentifiers || []).map(x => x.identifier).join(', '),
-                                publisher: info.publisher || '',
                                 source: 'Google Books'
                             });
                         });
@@ -847,7 +846,6 @@
                                 cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '',
                                 language: langs.includes('hun') ? 'hu' : (langs[0] || ''),
                                 isbn: (d.isbn || []).slice(0, 2).join(', '),
-                                publisher: '',
                                 source: 'Open Library'
                             });
                         });
@@ -855,23 +853,6 @@
                 } catch (olError) {
                     console.warn('Open Library keresési ág sikertelen:', olError);
                 }
-
-                // Moly.hu: szerveroldali lekérés Netlify Functionön keresztül (CORS megkerülése nélkül, nyilvános oldalak).
-                try {
-                    const molyParams = new URLSearchParams({ q: rawQ, type });
-                    const molyResponse = await fetch(`/.netlify/functions/moly-search?${molyParams.toString()}`);
-                    if (molyResponse.ok) {
-                        const molyData = await molyResponse.json();
-                        (molyData.items || []).forEach(book => addItem({
-                            title: book.title || 'Ismeretlen cím',
-                            author: book.author || 'Ismeretlen szerző',
-                            pages: book.pages || '', series: book.series || '', vol: book.vol || '',
-                            cover: book.cover || '', language: 'hu', isbn: book.isbn || '',
-                            publisher: book.publisher || '', source: 'Moly.hu',
-                            molyUrl: book.url || '', hungarianTitle: book.title || ''
-                        }));
-                    } else { console.warn('Moly.hu keresés nem elérhető:', molyResponse.status); }
-                } catch (molyError) { console.warn('Moly.hu keresési ág sikertelen:', molyError); }
 
                 let items = Array.from(found.values());
                 items.sort((a, b) => {
@@ -894,8 +875,8 @@
                         ${it.cover ? `<img src="${it.cover}" style="width:36px;height:52px;object-fit:cover;border-radius:4px;">` : `<div style="width:36px;height:52px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;border-radius:4px;">📘</div>`}
                         <div style="flex:1;font-size:0.78rem;min-width:0;">
                             <div style="font-weight:700;">${it.title}</div>
-                            <div style="color:#5a5075;">${it.author} ${it.pages ? '• ' + it.pages + ' old.' : ''}${it.publisher ? ' • ' + it.publisher : ''}</div>
-                            <div style="color:#6d28d9;font-size:0.7rem;font-weight:600;">${it.language === 'hu' || it.language === 'hun' ? '🇭🇺 Magyar kiadás' : 'Más nyelvű / nyelv nincs jelölve'}${it.isbn ? ' • ISBN: ' + it.isbn : ''} • ${it.source} • Kiválasztás ➔</div>
+                            <div style="color:#5a5075;">${it.author} ${it.pages ? '• ' + it.pages + ' old.' : ''}</div>
+                            <div style="color:#6d28d9;font-size:0.7rem;font-weight:600;">${it.language === 'hu' || it.language === 'hun' ? '🇭🇺 Magyar kiadás' : 'Más nyelvű / nyelv nincs jelölve'}${it.publisher ? ' • ' + it.publisher : ''}${it.isbn ? ' • ISBN: ' + it.isbn : ''} • ${it.source} • Kiválasztás ➔</div>
                         </div>
                     </div>
                 `).join('') + '<div style="margin-top:5px;">' + externalSearchLinks + '</div>';
@@ -908,11 +889,10 @@
         function selectApiItem(idx) {
             const it = lastApiItems[idx];
             if (!it) return;
+            // A Moly.hu elsősorban magyar kiadásokat ad vissza, ezért annak címét a magyar cím mezőbe tesszük.
             document.getElementById('b-original-title').value = it.source === 'Moly.hu' ? '' : it.title;
-            document.getElementById('b-title').value = it.hungarianTitle || (it.source === 'Moly.hu' ? it.title : '');
+            document.getElementById('b-title').value = it.source === 'Moly.hu' ? it.title : '';
             document.getElementById('b-author').value = it.author;
-            if (it.publisher) document.getElementById('b-publisher').value = it.publisher;
-            if (it.isbn) document.getElementById('b-isbn').value = it.isbn;
             // A katalógus által talált oldalszámot és sorozatadatokat is betöltjük.
             // Ha a forrás nem tartalmaz ilyen adatot, a kézzel megadott mezőt nem írjuk felül.
             if (it.pages) document.getElementById('b-pages').value = it.pages;
@@ -949,8 +929,6 @@
                 title,
                 originalTitle,
                 author,
-                publisher: document.getElementById('b-publisher').value.trim(),
-                isbn: document.getElementById('b-isbn').value.trim(),
                 format: document.getElementById('b-format').value,
                 pages: parseInt(document.getElementById('b-pages').value) || 0,
                 year: parseInt(document.getElementById('b-year').value) || new Date().getFullYear(),
@@ -976,7 +954,7 @@
             document.getElementById('save-book-btn').textContent = '💾 Mentés a könyvtárba';
             document.getElementById('cancel-edit-btn').style.display = 'none';
             persist();
-            ['api-query','b-title','b-original-title','b-author','b-publisher','b-isbn','b-pages','b-series','b-vol','b-cover','b-purchase-date','b-reading-start','b-reading-end'].forEach(id => document.getElementById(id).value = '');
+            ['api-query','b-title','b-original-title','b-author','b-pages','b-series','b-vol','b-cover','b-purchase-date','b-reading-start','b-reading-end'].forEach(id => document.getElementById(id).value = '');
             document.getElementById('api-results').innerHTML = '';
             document.getElementById('b-rating').value = '0';
             alert(wasEditing ? 'A könyv adatai frissítve! 💖' : 'Könyv elmentve! 💖');
@@ -991,8 +969,6 @@
             document.getElementById('b-title').value = b.title || '';
             document.getElementById('b-original-title').value = b.originalTitle || '';
             document.getElementById('b-author').value = b.author || '';
-            document.getElementById('b-publisher').value = b.publisher || '';
-            document.getElementById('b-isbn').value = b.isbn || '';
             document.getElementById('b-format').value = b.format || 'print';
             document.getElementById('b-pages').value = b.pages || '';
             document.getElementById('b-year').value = b.year || new Date().getFullYear();
@@ -1016,7 +992,7 @@
             editingBookId = null;
             document.getElementById('save-book-btn').textContent = '💾 Mentés a könyvtárba';
             document.getElementById('cancel-edit-btn').style.display = 'none';
-            ['b-title','b-original-title','b-author','b-publisher','b-isbn','b-pages','b-series','b-vol','b-cover','b-purchase-date','b-reading-start','b-reading-end'].forEach(id => document.getElementById(id).value = '');
+            ['b-title','b-original-title','b-author','b-pages','b-series','b-vol','b-cover','b-purchase-date','b-reading-start','b-reading-end'].forEach(id => document.getElementById(id).value = '');
             document.getElementById('b-format').value = 'print';
             document.getElementById('b-year').value = new Date().getFullYear();
             document.getElementById('b-status').value = 'unread';
