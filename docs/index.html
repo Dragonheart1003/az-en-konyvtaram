@@ -1315,63 +1315,81 @@
                 .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
         }
 
-        async function calibreCoverData(zip, opfPath, doc) {
-            const manifest = Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'item');
-            let coverItem = manifest.find(el => /cover-image/i.test(el.getAttribute('properties') || ''));
-            if (!coverItem) {
-                const coverId = calibreMeta(doc, 'cover');
-                if (coverId) coverItem = manifest.find(el => el.getAttribute('id') === coverId);
-            }
+        
+async function calibreCoverData(zip, opfPath, doc) {
+    const manifest = Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'item');
+    let coverItem = manifest.find(el => /cover-image/i.test(el.getAttribute('properties') || ''));
+    if (!coverItem) {
+        const coverId = calibreMeta(doc, 'cover');
+        if (coverId) coverItem = manifest.find(el => el.getAttribute('id') === coverId);
+    }
 
-            const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
-            const opfBase = opfPath.slice(opfPath.lastIndexOf('/') + 1).replace(/\.opf$/i, '');
-            const candidates = [];
-            if (coverItem?.getAttribute('href')) {
-                let href = coverItem.getAttribute('href').replace(/\\/g, '/');
-                try { href = decodeURIComponent(href); } catch (_) {}
-                candidates.push(folder + href);
-            }
-            // Calibre exports commonly name the cover exactly like the OPF, with .jpg.
-            candidates.push(folder + opfBase + '.jpg', folder + opfBase + '.jpeg', folder + opfBase + '.png');
-            candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png');
+    const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+    const opfBase = opfPath.slice(opfPath.lastIndexOf('/') + 1).replace(/\.opf$/i, '');
+    const candidates = [];
 
-            const normalize = value => {
-                const parts = [];
-                for (const bit of String(value).replace(/\\/g, '/').split('/')) {
-                    if (!bit || bit === '.') continue;
-                    if (bit === '..') parts.pop(); else parts.push(bit);
-                }
-                return parts.join('/');
-            };
-            const tried = new Set();
-            for (const candidate of candidates) {
-                const path = normalize(candidate);
-                if (tried.has(path)) continue;
-                tried.add(path);
-                const entry = zip.file(path);
-                if (!entry || entry.dir) continue;
-                const ext = path.split('.').pop().toLowerCase();
-                const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-                const base64 = await entry.async('base64');
-                if (base64) return `data:${mime};base64,${base64}`;
-            }
+    if (coverItem?.getAttribute('href')) {
+        let href = coverItem.getAttribute('href').replace(/\\/g, '/');
+        try { href = decodeURIComponent(href); } catch (_) {}
+        candidates.push(folder + href);
+    }
 
-            // Last resort: if the OPF has no usable cover reference, find a single image
-            // in the same Calibre book folder rather than guessing among unrelated covers.
-            const images = Object.values(zip.files).filter(entry => {
-                if (entry.dir || !entry.name.startsWith(folder)) return false;
-                const rest = entry.name.slice(folder.length);
-                return !rest.includes('/') && /\.(jpe?g|png|webp)$/i.test(rest);
-            });
-            if (images.length === 1) {
-                const entry = images[0];
-                const ext = entry.name.split('.').pop().toLowerCase();
-                const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-                const base64 = await entry.async('base64');
-                if (base64) return `data:${mime};base64,${base64}`;
-            }
-            return '';
+    // Calibre OPF guide cover reference
+    const guideCover = Array.from(doc.getElementsByTagName('*')).find(el =>
+        el.localName === 'reference' &&
+        (el.getAttribute('type') || '').toLowerCase() === 'cover'
+    );
+
+    if (guideCover?.getAttribute('href')) {
+        let href = guideCover.getAttribute('href').replace(/\\/g, '/');
+        try { href = decodeURIComponent(href); } catch (_) {}
+        candidates.push(folder + href);
+    }
+
+    // Calibre exports commonly name the cover exactly like the OPF, with .jpg.
+    candidates.push(folder + opfBase + '.jpg', folder + opfBase + '.jpeg', folder + opfBase + '.png');
+    candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png');
+
+    const normalize = value => {
+        const parts = [];
+        for (const bit of String(value).replace(/\\/g, '/').split('/')) {
+            if (!bit || bit === '.') continue;
+            if (bit === '..') parts.pop(); else parts.push(bit);
         }
+        return parts.join('/');
+    };
+
+    const tried = new Set();
+    for (const candidate of candidates) {
+        const path = normalize(candidate);
+        if (tried.has(path)) continue;
+        tried.add(path);
+        const entry = zip.file(path);
+        if (!entry || entry.dir) continue;
+        const ext = path.split('.').pop().toLowerCase();
+        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        const base64 = await entry.async('base64');
+        if (base64) return `data:${mime};base64,${base64}`;
+    }
+
+    // Last resort: if the OPF has no usable cover reference, find a single image
+    // in the same Calibre book folder rather than guessing among unrelated covers.
+    const images = Object.values(zip.files).filter(entry => {
+        if (entry.dir || !entry.name.startsWith(folder)) return false;
+        const rest = entry.name.slice(folder.length);
+        return !rest.includes('/') && /\.(jpe?g|png|webp)$/i.test(rest);
+    });
+
+    if (images.length === 1) {
+        const entry = images[0];
+        const ext = entry.name.split('.').pop().toLowerCase();
+        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        const base64 = await entry.async('base64');
+        if (base64) return `data:${mime};base64,${base64}`;
+    }
+
+    return '';
+}
 
         async function importCalibreZip(event) {
             const file = event.target.files?.[0];
