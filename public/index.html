@@ -412,6 +412,28 @@
             gap: 8px;
             margin-top: 10px;
         }
+    
+
+        /* Reszponzív nézet: fekvő telefonon és nagyobb kijelzőn használja ki a rendelkezésre álló helyet. */
+        @media (orientation: landscape) and (min-width: 560px), (min-width: 760px) {
+            body { align-items: stretch; }
+            .header-banner { width: 100%; max-width: none; }
+            .header-banner img { width: 100%; max-height: 34vh; object-fit: cover; object-position: center; }
+            .top-nav { width: 100%; max-width: none; padding-left: max(16px, calc((100vw - 1200px) / 2)); padding-right: max(16px, calc((100vw - 1200px) / 2)); }
+            .menu-list { width: min(94%, 1200px); max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+            .view-section { width: min(96%, 1200px); max-width: none; }
+            .quote-card { max-width: 100%; }
+        }
+
+        @media (orientation: landscape) and (max-height: 520px) {
+            body { padding-bottom: 12px; }
+            .header-banner img { max-height: 25vh; }
+            .top-nav { margin-bottom: 8px; padding-top: 7px; padding-bottom: 7px; }
+            .menu-list { gap: 8px; }
+            .menu-card { padding: 9px 13px; }
+            .view-section { padding: 12px; }
+        }
+
     </style>
 </head>
 <body>
@@ -674,8 +696,20 @@
                 <input type="file" accept=".json" style="display:none;" onchange="importJSON(event)">
             </label>
         </div>
+        <div style="margin-top:18px;padding:13px;border:1px solid #c4b5fd;border-radius:12px;background:#faf5ff;">
+            <h3 style="margin:0 0 7px;color:#581c87;font-size:0.95rem;">📚 Könyvek importálása Calibre-ből</h3>
+            <p style="font-size:0.8rem;color:#4b4263;margin:0 0 10px;">
+                A Calibre-ből kimentett ZIP-fájl új könyveket ad hozzá a könyvtáradhoz. A meglévő könyveket és olvasási adataidat nem módosítja.
+            </p>
+            <label class="action-btn btn-green" style="text-align:center;margin-top:0;">
+                📥 Calibre ZIP kiválasztása
+                <input type="file" accept=".zip,application/zip" style="display:none;" onchange="importCalibreZip(event)">
+            </label>
+            <p style="font-size:0.72rem;color:#64748b;margin:8px 0 0;">A Calibre ZIP-ben a könyvek OPF metaadatfájljai és borítói legyenek benne.</p>
+        </div>
     </section>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script>
         let books = JSON.parse(localStorage.getItem('myLibraryBooks')) || [];
         let readingGoals = JSON.parse(localStorage.getItem('myReadingGoals')) || {};
@@ -923,6 +957,10 @@
             if (safeStatus === 'wishlist') purchaseDate = '';
             else if (!purchaseDate) purchaseDate = today;
             if (safeStatus === 'reading' && !readingStart) readingStart = today;
+            // A befejezés dátuma csak Kiolvasva állapotban maradhat meg.
+            if (safeStatus !== 'read') readingEnd = '';
+            // Olvasásra vár állapotnál a korábbi olvasási kezdés dátuma sem maradhat meg.
+            if (safeStatus === 'unread' || safeStatus === 'wishlist') readingStart = '';
             if (safeStatus === 'read' && !readingEnd) { readingEnd = today; if (!readingStart) readingStart = today; }
             const book = {
                 id: existingBook ? existingBook.id : Date.now(),
@@ -940,7 +978,10 @@
                 readingEnd,
                 rating: parseInt(document.getElementById('b-rating').value) || 0,
                 cover: document.getElementById('b-cover').value.trim(),
-                fav: existingBook ? !!existingBook.fav : false
+                fav: existingBook ? !!existingBook.fav : false,
+                isbn: existingBook ? (existingBook.isbn || '') : '',
+                publisher: existingBook ? (existingBook.publisher || '') : '',
+                language: existingBook ? (existingBook.language || '') : ''
             };
 
             if (existingBook) {
@@ -1108,6 +1149,9 @@
             const b = books.find(x => x.id === id);
             if (!b) return;
             b.status = status;
+            // Olvasottról Olvasásra vár állapotra váltáskor mindkét olvasási dátumot töröljük.
+            if (status !== 'read') b.readingEnd = '';
+            if (status === 'unread' || status === 'wishlist') b.readingStart = '';
             // Visszahelyezéskor a kívánságlistába töröljük a korábbi beszerzés dátumát.
             if (status === 'wishlist') b.purchaseDate = '';
             else if (!b.purchaseDate) b.purchaseDate = localDateString();
@@ -1143,10 +1187,19 @@
                 return;
             }
             document.getElementById('series-list').innerHTML = keys.map(s => {
-                const items = grouped[s].sort((a,b) => (parseInt(a.vol)||0) - (parseInt(b.vol)||0));
+                const items = grouped[s].sort((a,b) => (parseFloat(a.vol)||0) - (parseFloat(b.vol)||0));
+                const numbers = [...new Set(items.map(b => parseFloat(String(b.vol || '').replace(',', '.'))).filter(n => Number.isInteger(n) && n > 0))].sort((a,b) => a-b);
+                const missing = [];
+                // A sorozat számozása 1-től indul: az első kötet előtti hiányokat is jelezzük.
+                if (numbers.length) {
+                    for (let n = 1; n < numbers[numbers.length - 1]; n++) {
+                        if (!numbers.includes(n)) missing.push(n);
+                    }
+                }
                 return `
                     <div style="margin-bottom:14px;">
                         <h3 style="font-size:0.95rem;color:#581c87;margin-bottom:6px;">🗄️ ${s} (${items.length} kötet)</h3>
+                        ${missing.length ? `<p style="font-size:0.8rem;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:9px;padding:8px;margin:0 0 9px;">⚠️ Hiányzó kötet${missing.length > 1 ? 'ek' : ''}: ${missing.join(', ')}.</p>` : ''}
                         ${items.map(bookCardHTML).join('')}
                     </div>
                 `;
@@ -1235,6 +1288,153 @@
         function selectYear(y) {
             selectedYear = y;
             renderStats();
+        }
+
+
+        function calibreText(node, name) {
+            if (!node) return '';
+            const found = Array.from(node.getElementsByTagName('*')).find(el => el.localName === name);
+            return found ? (found.textContent || '').trim() : '';
+        }
+
+        function calibreMeta(doc, wantedName) {
+            return Array.from(doc.getElementsByTagName('*'))
+                .find(el => el.localName === 'meta' && (el.getAttribute('name') || '').toLowerCase() === wantedName.toLowerCase())?.getAttribute('content')?.trim() || '';
+        }
+
+        function calibreIdentifier(doc) {
+            const ids = Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'identifier');
+            const isbnNode = ids.find(el => (el.getAttribute('scheme') || el.getAttributeNS?.('http://www.idpf.org/2007/opf', 'scheme') || '').toUpperCase() === 'ISBN')
+                || ids.find(el => /isbn/i.test(el.getAttribute('id') || '') || /isbn/i.test(el.textContent || ''));
+            return (isbnNode?.textContent || '').replace(/[^0-9X]/gi, '').toUpperCase();
+        }
+
+        function calibreNormalize(value) {
+            return String(value || '').toLocaleLowerCase('hu').normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        }
+
+        async function calibreCoverData(zip, opfPath, doc) {
+            const manifest = Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'item');
+            let coverItem = manifest.find(el => /cover-image/i.test(el.getAttribute('properties') || ''));
+            if (!coverItem) {
+                const coverId = calibreMeta(doc, 'cover');
+                if (coverId) coverItem = manifest.find(el => el.getAttribute('id') === coverId);
+            }
+            const candidates = [];
+            if (coverItem?.getAttribute('href')) candidates.push(coverItem.getAttribute('href'));
+            const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+            candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png',
+                'cover.jpg', 'cover.jpeg', 'cover.png');
+            for (const candidate of candidates) {
+                const normalized = candidate.split('/').reduce((parts, bit) => {
+                    if (bit === '..') parts.pop(); else if (bit && bit !== '.') parts.push(bit);
+                    return parts;
+                }, []).join('/');
+                const file = zip.file(normalized);
+                if (file) {
+                    const blob = await file.async('blob');
+                    if (!blob.type.startsWith('image/')) continue;
+                    return await new Promise(resolve => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => resolve('');
+                        reader.readAsDataURL(blob);
+                    });
+                }
+            }
+            return '';
+        }
+
+        async function importCalibreZip(event) {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            if (typeof JSZip === 'undefined') return alert('A ZIP-kezelő nem töltődött be. Ellenőrizd az internetkapcsolatot, majd frissítsd az alkalmazást.');
+            try {
+                const zip = await JSZip.loadAsync(file);
+                const opfFiles = Object.values(zip.files).filter(f => !f.dir && f.name.toLowerCase().endsWith('.opf'));
+                if (!opfFiles.length) return alert('Nem találtam OPF metaadatfájlt a ZIP-ben. A Calibre-ből a könyvek metaadatait is exportálni kell.');
+                const additions = [];
+                let skipped = 0;
+                for (const opfFile of opfFiles) {
+                    try {
+                        const xml = await opfFile.async('text');
+                        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+                        if (doc.querySelector('parsererror')) continue;
+                        const title = calibreText(doc, 'title');
+                        const authors = Array.from(doc.getElementsByTagName('*'))
+                            .filter(el => el.localName === 'creator')
+                            .map(el => (el.textContent || '').trim()).filter(Boolean);
+                        const author = authors.join(', ');
+                        if (!title || !author) continue;
+                        const isbn = calibreIdentifier(doc);
+                        const series = calibreMeta(doc, 'calibre:series');
+                        const seriesIndex = calibreMeta(doc, 'calibre:series_index');
+                        const pagesRaw = calibreMeta(doc, 'calibre:pages') || calibreMeta(doc, 'pages');
+                        const pages = parseInt(pagesRaw, 10) || 0;
+                        const originalTitle = calibreMeta(doc, 'calibre:title_sort') === title ? '' : '';
+                        const publisher = calibreText(doc, 'publisher');
+                        const language = calibreText(doc, 'language');
+                        const date = calibreText(doc, 'date') || calibreText(doc, '出版日');
+                        const yearMatch = date.match(/(19|20)\d{2}/);
+                        const duplicate = books.some(b => {
+                            const existingIsbn = String(b.isbn || '').replace(/[^0-9X]/gi, '').toUpperCase();
+                            if (isbn && existingIsbn && isbn === existingIsbn) return true;
+                            return calibreNormalize(b.title) === calibreNormalize(title) &&
+                                calibreNormalize(b.author) === calibreNormalize(author);
+                        });
+                        if (duplicate) { skipped++; continue; }
+                        const cover = await calibreCoverData(zip, opfFile.name, doc);
+                        additions.push({
+                            id: Date.now() + additions.length + Math.floor(Math.random() * 1000),
+                            title,
+                            originalTitle,
+                            author,
+                            format: 'ebook',
+                            pages,
+                            year: yearMatch ? Number(yearMatch[0]) : new Date().getFullYear(),
+                            series,
+                            vol: seriesIndex ? String(parseFloat(seriesIndex)) : '',
+                            status: 'unread',
+                            purchaseDate: '',
+                            readingStart: '',
+                            readingEnd: '',
+                            rating: 0,
+                            cover,
+                            fav: false,
+                            isbn,
+                            publisher,
+                            language
+                        });
+                    } catch (bookError) {
+                        console.warn('Calibre OPF import skipped:', opfFile.name, bookError);
+                    }
+                }
+                if (!additions.length) {
+                    return alert(`Nem került be új könyv. Már szerepelt: ${skipped} db. Ellenőrizd, hogy a ZIP Calibre OPF-fájlokat tartalmaz-e.`);
+                }
+                // Validate storage before changing the live library; preserve every existing book.
+                const combined = [...additions, ...books];
+                try {
+                    localStorage.setItem('__calibre_import_test__', JSON.stringify(combined));
+                    localStorage.removeItem('__calibre_import_test__');
+                } catch (storageError) {
+                    return alert('Az import túl nagy lenne a böngésző tárhelyéhez (valószínűleg a borítók miatt). Nem változtattam a könyvtáradon.');
+                }
+                books = combined;
+                try {
+                    persist();
+                } catch (storageError) {
+                    books = books.slice(additions.length);
+                    return alert('Nem sikerült elmenteni az importot, mert betelt a böngésző tárhelye. A meglévő könyvtárat visszaállítottam.');
+                }
+                alert(`Calibre-import kész! 💖\\n\\nÚj könyvek: ${additions.length}\\nMár szerepelt, kihagyva: ${skipped}\\n\\nAz új könyvek „Olvasásra vár” állapotban kerültek be.`);
+                triggerNav('books');
+            } catch (error) {
+                console.error(error);
+                alert('Nem sikerült megnyitni a ZIP-fájlt. Ellenőrizd, hogy valódi Calibre-export ZIP-et választottál-e.');
+            }
         }
 
         function exportJSON() {
