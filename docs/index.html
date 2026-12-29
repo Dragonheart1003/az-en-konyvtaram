@@ -1326,6 +1326,15 @@
             const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
             const opfBase = opfPath.slice(opfPath.lastIndexOf('/') + 1).replace(/\.opf$/i, '');
             const candidates = [];
+            const guideCover = Array.from(doc.getElementsByTagName('*'))
+    .find(el => el.localName === 'reference' &&
+        (el.getAttribute('type') || '').toLowerCase() === 'cover');
+
+if (guideCover?.getAttribute('href')) {
+    let href = guideCover.getAttribute('href').replace(/\\/g, '/');
+    try { href = decodeURIComponent(href); } catch (_) {}
+    candidates.push(folder + href);
+}
             if (coverItem?.getAttribute('href')) {
                 let href = coverItem.getAttribute('href').replace(/\\/g, '/');
                 try { href = decodeURIComponent(href); } catch (_) {}
