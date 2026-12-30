@@ -1365,7 +1365,7 @@ async function calibreCoverData(zip, opfPath, doc) {
         if (tried.has(path)) continue;
         tried.add(path);
         const entry = zip.file(path);
-        console.log('Borító keresése:', path, 'Találat:', !!entry);
+        alert('Borító keresése:\n' + path + '\nTalálat: ' + !!entry);
         if (!entry || entry.dir) continue;
         const ext = path.split('.').pop().toLowerCase();
         const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
