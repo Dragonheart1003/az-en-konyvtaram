@@ -1063,6 +1063,18 @@
             const b = books.find(x => x.id === id);
             if (b) { b.rating = (b.rating % 5) + 1; persist(); renderBooks(); }
         }
+        function markReading(id) {
+    const b = books.find(x => x.id === id);
+    if (b) {
+        b.status = 'reading';
+        if (!b.readingStart) b.readingStart = localDateString();
+        b.readingEnd = '';
+        persist();
+        renderBooks();
+        renderWishlist();
+        renderStats();
+    }
+}
 
         function markRead(id) {
             const b = books.find(x => x.id === id);
@@ -1116,6 +1128,7 @@
                             <button class="mini-btn" onclick="toggleFav(${b.id})">${b.fav ? '❤️ Kedvenc' : '🤍 Kedvenc'}</button>
                             <button class="mini-btn" onclick="cycleRating(${b.id})">${stars}</button>
                             <button class="mini-btn" onclick="toggleFormat(${b.id})">🔄 ${isEbook ? 'Nyomtatottra' : 'E-bookra'}</button>
+                          ${b.status !== 'reading' ? `<button class="mini-btn" style="background:#ede9fe;color:#6d28d9;" onclick="markReading(${b.id})">📖 Éppen olvasom</button>` : ''}
                             ${b.status !== 'read' ? `<button class="mini-btn" onclick="markRead(${b.id})">✅ Kiolvasva</button>` : ''}
                             <button class="mini-btn" style="background:#dbeafe;color:#1d4ed8;" onclick="editBook(${b.id})">✏️ Szerkesztés</button>
                             <button class="mini-btn" style="background:#fee2e2;color:#b91c1c;" onclick="deleteBook(${b.id})">🗑️</button>
