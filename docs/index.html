@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Az én Könyvtáram</title>
-    <link rel="manifest" href="./manifest.json">
     <style>
         * {
             box-sizing: border-box;
@@ -1063,18 +1062,19 @@
             const b = books.find(x => x.id === id);
             if (b) { b.rating = (b.rating % 5) + 1; persist(); renderBooks(); }
         }
+
         function markReading(id) {
-    const b = books.find(x => x.id === id);
-    if (b) {
-        b.status = 'reading';
-        if (!b.readingStart) b.readingStart = localDateString();
-        b.readingEnd = '';
-        persist();
-        renderBooks();
-        renderWishlist();
-        renderStats();
-    }
-}
+            const b = books.find(x => x.id === id);
+            if (b) {
+                b.status = 'reading';
+                if (!b.readingStart) b.readingStart = localDateString();
+                b.readingEnd = '';
+                persist();
+                renderBooks();
+                renderWishlist();
+                renderStats();
+            }
+        }
 
         function markRead(id) {
             const b = books.find(x => x.id === id);
@@ -1128,7 +1128,7 @@
                             <button class="mini-btn" onclick="toggleFav(${b.id})">${b.fav ? '❤️ Kedvenc' : '🤍 Kedvenc'}</button>
                             <button class="mini-btn" onclick="cycleRating(${b.id})">${stars}</button>
                             <button class="mini-btn" onclick="toggleFormat(${b.id})">🔄 ${isEbook ? 'Nyomtatottra' : 'E-bookra'}</button>
-                          ${b.status !== 'reading' ? `<button class="mini-btn" style="background:#ede9fe;color:#6d28d9;" onclick="markReading(${b.id})">📖 Éppen olvasom</button>` : ''}
+                            ${b.status !== 'reading' ? `<button class="mini-btn" style="background:#ede9fe;color:#6d28d9;" onclick="markReading(${b.id})">📖 Éppen olvasom</button>` : ''}
                             ${b.status !== 'read' ? `<button class="mini-btn" onclick="markRead(${b.id})">✅ Kiolvasva</button>` : ''}
                             <button class="mini-btn" style="background:#dbeafe;color:#1d4ed8;" onclick="editBook(${b.id})">✏️ Szerkesztés</button>
                             <button class="mini-btn" style="background:#fee2e2;color:#b91c1c;" onclick="deleteBook(${b.id})">🗑️</button>
@@ -1204,18 +1204,22 @@
                 const items = grouped[s].sort((a,b) => (parseFloat(a.vol)||0) - (parseFloat(b.vol)||0));
                 const numbers = [...new Set(items.map(b => parseFloat(String(b.vol || '').replace(',', '.'))).filter(n => Number.isInteger(n) && n > 0))].sort((a,b) => a-b);
                 const missing = [];
-                // A sorozat számozása 1-től indul: az első kötet előtti hiányokat is jelezzük.
-                if (numbers.length) {
-                    for (let n = 1; n < numbers[numbers.length - 1]; n++) {
+                if (numbers.length > 1) {
+                    for (let n = numbers[0]; n < numbers[numbers.length - 1]; n++) {
                         if (!numbers.includes(n)) missing.push(n);
                     }
                 }
                 return `
-                    <div style="margin-bottom:14px;">
-                        <h3 style="font-size:0.95rem;color:#581c87;margin-bottom:6px;">🗄️ ${s} (${items.length} kötet)</h3>
-                        ${missing.length ? `<p style="font-size:0.8rem;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:9px;padding:8px;margin:0 0 9px;">⚠️ Hiányzó kötet${missing.length > 1 ? 'ek' : ''}: ${missing.join(', ')}.</p>` : ''}
-                        ${items.map(bookCardHTML).join('')}
-                    </div>
+                    <details style="margin-bottom:10px;border:1px solid #ddd6fe;border-radius:12px;background:#fff;overflow:hidden;">
+                        <summary style="cursor:pointer;list-style:none;padding:13px 15px;background:#faf5ff;color:#581c87;font-size:0.95rem;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                            <span>🗄️ ${s}</span>
+                            <span style="font-size:0.78rem;color:#7c3aed;white-space:nowrap;">${items.length} kötet　⌄</span>
+                        </summary>
+                        <div style="padding:12px;">
+                            ${missing.length ? `<p style="font-size:0.8rem;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:9px;padding:8px;margin:0 0 9px;">⚠️ Hiányzó kötet${missing.length > 1 ? 'ek' : ''}: ${missing.join(', ')}.</p>` : ''}
+                            ${items.map(bookCardHTML).join('')}
+                        </div>
+                    </details>
                 `;
             }).join('');
         }
@@ -1335,62 +1339,27 @@
                 const coverId = calibreMeta(doc, 'cover');
                 if (coverId) coverItem = manifest.find(el => el.getAttribute('id') === coverId);
             }
-
-            const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
-            const opfBase = opfPath.slice(opfPath.lastIndexOf('/') + 1).replace(/\.opf$/i, '');
             const candidates = [];
-            const guideCover = Array.from(doc.getElementsByTagName('*'))
-    .find(el => el.localName === 'reference' &&
-        (el.getAttribute('type') || '').toLowerCase() === 'cover');
-
-if (guideCover?.getAttribute('href')) {
-    let href = guideCover.getAttribute('href').replace(/\\/g, '/');
-    try { href = decodeURIComponent(href); } catch (_) {}
-    candidates.push(folder + href);
-}
-            if (coverItem?.getAttribute('href')) {
-                let href = coverItem.getAttribute('href').replace(/\\/g, '/');
-                try { href = decodeURIComponent(href); } catch (_) {}
-                candidates.push(folder + href);
-            }
-            // Calibre exports commonly name the cover exactly like the OPF, with .jpg.
-            candidates.push(folder + opfBase + '.jpg', folder + opfBase + '.jpeg', folder + opfBase + '.png');
-            candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png');
-
-            const normalize = value => {
-                const parts = [];
-                for (const bit of String(value).replace(/\\/g, '/').split('/')) {
-                    if (!bit || bit === '.') continue;
-                    if (bit === '..') parts.pop(); else parts.push(bit);
-                }
-                return parts.join('/');
-            };
-            const tried = new Set();
+            if (coverItem?.getAttribute('href')) candidates.push(coverItem.getAttribute('href'));
+            const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+            candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png',
+                'cover.jpg', 'cover.jpeg', 'cover.png');
             for (const candidate of candidates) {
-                const path = normalize(candidate);
-                if (tried.has(path)) continue;
-                tried.add(path);
-                const entry = zip.file(path);
-                if (!entry || entry.dir) continue;
-                const ext = path.split('.').pop().toLowerCase();
-                const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-                const base64 = await entry.async('base64');
-                if (base64) return `data:${mime};base64,${base64}`;
-            }
-
-            // Last resort: if the OPF has no usable cover reference, find a single image
-            // in the same Calibre book folder rather than guessing among unrelated covers.
-            const images = Object.values(zip.files).filter(entry => {
-                if (entry.dir || !entry.name.startsWith(folder)) return false;
-                const rest = entry.name.slice(folder.length);
-                return !rest.includes('/') && /\.(jpe?g|png|webp)$/i.test(rest);
-            });
-            if (images.length === 1) {
-                const entry = images[0];
-                const ext = entry.name.split('.').pop().toLowerCase();
-                const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-                const base64 = await entry.async('base64');
-                if (base64) return `data:${mime};base64,${base64}`;
+                const normalized = candidate.split('/').reduce((parts, bit) => {
+                    if (bit === '..') parts.pop(); else if (bit && bit !== '.') parts.push(bit);
+                    return parts;
+                }, []).join('/');
+                const file = zip.file(normalized);
+                if (file) {
+                    const blob = await file.async('blob');
+                    if (!blob.type.startsWith('image/')) continue;
+                    return await new Promise(resolve => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => resolve('');
+                        reader.readAsDataURL(blob);
+                    });
+                }
             }
             return '';
         }
@@ -1402,7 +1371,6 @@ if (guideCover?.getAttribute('href')) {
             if (typeof JSZip === 'undefined') return alert('A ZIP-kezelő nem töltődött be. Ellenőrizd az internetkapcsolatot, majd frissítsd az alkalmazást.');
             try {
                 const zip = await JSZip.loadAsync(file);
-                
                 const opfFiles = Object.values(zip.files).filter(f => !f.dir && f.name.toLowerCase().endsWith('.opf'));
                 if (!opfFiles.length) return alert('Nem találtam OPF metaadatfájlt a ZIP-ben. A Calibre-ből a könyvek metaadatait is exportálni kell.');
                 const additions = [];
@@ -1521,12 +1489,5 @@ if (guideCover?.getAttribute('href')) {
             reader.readAsText(file);
         }
     </script>
-    <script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js');
-  });
-}
-</script>
 </body>
 </html>
