@@ -1398,6 +1398,8 @@ async function calibreCoverData(zip, opfPath, doc) {
             if (typeof JSZip === 'undefined') return alert('A ZIP-kezelő nem töltődött be. Ellenőrizd az internetkapcsolatot, majd frissítsd az alkalmazást.');
             try {
                 const zip = await JSZip.loadAsync(file);
+                console.log('ZIP fájlok:', Object.keys(zip.files));
+alert('ZIP fájlok:\n' + Object.keys(zip.files).slice(0, 40).join('\n'));
                 const opfFiles = Object.values(zip.files).filter(f => !f.dir && f.name.toLowerCase().endsWith('.opf'));
                 if (!opfFiles.length) return alert('Nem találtam OPF metaadatfájlt a ZIP-ben. A Calibre-ből a könyvek metaadatait is exportálni kell.');
                 const additions = [];
