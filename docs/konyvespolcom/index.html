@@ -302,6 +302,40 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
  #overview .over-right .mark-card{font-size:19px;padding:2px}
  #overview .over-right .section-label{font-size:12px}
 }
+
+/* Könyvek nézet: külön görgethető borítók, a meglévő fejléc és menü megmarad. */
+#home.books-mode{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+#home.books-mode #homeTop,#home.books-mode>.native-bottom{flex:0 0 auto}
+#bookGridView{flex:1 1 0;min-height:0;min-width:0;width:100%;display:flex;flex-direction:column;overflow:hidden;padding:clamp(7px,1.3vw,16px);gap:9px;background:radial-gradient(ellipse at 30% 0%,#a4784b99,transparent 70%),repeating-linear-gradient(90deg,#795033 0 42px,#68432b 43px 48px)}
+.book-grid-tools{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-width:0;flex-wrap:wrap;background:linear-gradient(#fff4d9,#efdbb4);border:2px solid #bc8e5c;border-radius:12px;padding:8px;box-shadow:0 3px 7px #40261466}
+#bookGridSearch{flex:1 1 180px;min-width:0;width:auto;margin:0;padding:10px 12px;min-height:42px}
+#bookGridSort{flex:0 1 165px;min-width:115px;width:auto;margin:0;padding:10px;min-height:42px;color:#315b3c;font-weight:650}
+#bookGridCount{flex:0 0 auto;color:#5d4430;font-size:clamp(12px,2.7vw,15px);font-weight:750;margin:0 3px;white-space:nowrap}
+#bookGridScroll{flex:1 1 0;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:3px 4px 10px 3px}
+#bookGridCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,108px),1fr));align-content:start;gap:clamp(8px,1vw,14px)}
+.grid-book{position:relative;display:flex;flex-direction:column;align-items:stretch;min-width:0;text-align:left;background:linear-gradient(#fdf1d5,#e8c99a);border:2px solid #c09260;border-radius:9px;overflow:hidden;box-shadow:0 3px 6px #39251988;padding:5px;color:#3b2b20;cursor:pointer;transition:box-shadow .12s,border-color .12s}
+.grid-book:hover,.grid-book:focus-visible{border-color:#f1db9f;box-shadow:0 0 0 2px #f4d0a6,0 4px 10px #38231688}
+.grid-book-cover{display:grid;place-items:center;position:relative;aspect-ratio:2/3;width:100%;overflow:hidden;border:1px solid #987043;border-radius:5px;background:linear-gradient(145deg,#345c55,#214137);color:#eaf1d9;flex:none}
+.grid-book-cover img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;inset:0;background:#31271f}
+.grid-book-placeholder{font-size:clamp(28px,5vw,47px);filter:drop-shadow(0 2px 3px #211b17aa)}
+.grid-book-status{position:absolute;z-index:2;right:3px;top:3px;border:1px solid #e6d3ac;border-radius:5px;background:#a66b26;color:#fff4d8;font-weight:750;font-size:10px;padding:3px 5px}
+.grid-book-status.reading{background:#377c55}
+.grid-book-title{font-size:clamp(12px,2.9vw,14px);line-height:1.26;font-weight:800;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.52em;margin:6px 2px 2px;overflow-wrap:anywhere}
+.grid-book-author{font-size:clamp(10px,2.6vw,12px);line-height:1.22;color:#765234;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin:0 2px 3px}
+#bookGridEmpty{color:#fff3d8;background:#513622dd;border:1px solid #c39967;border-radius:9px;text-align:center;padding:20px;margin-top:8px}
+#bookGridMore{display:block;width:min(100%,320px);margin:14px auto 4px;text-align:center}
+@media(min-width:850px) and (orientation:landscape){
+ #bookGridCards{grid-template-columns:repeat(auto-fill,minmax(125px,1fr))}
+ #bookGridSearch{max-width:640px}
+ #bookGridCount{margin-left:auto}
+}
+@media(max-width:470px){
+ .book-grid-tools{gap:6px;padding:7px}
+ #bookGridSearch{flex:1 0 100%;min-height:38px;padding:8px 10px}
+ #bookGridSort{flex:1 1 120px;min-height:35px;font-size:13px;padding:7px}
+ #bookGridCount{font-size:12px}
+ #bookGridCards{grid-template-columns:repeat(auto-fill,minmax(min(100%,99px),1fr));gap:7px}
+}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
@@ -310,12 +344,24 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
       <button class="tool-icon" id="searchBtn" aria-label="Keresés"><svg class="ui-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
       <button class="tool-icon" id="settingsBtn" aria-label="Beállítások"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/></svg></button>
     </div>
-    <div class="home-tabs"><button id="booksBtn" class="active">Könyvek</button><button id="seriesBtn">Sorozatok</button><button id="tagsBtn">Képeslap</button></div>
+    <div class="home-tabs"><button id="booksBtn" aria-pressed="false">Könyvek</button><button id="seriesBtn">Sorozatok</button><button id="tagsBtn">Képeslap</button></div>
   </div>
   <div class="piece" id="mobileArt"></div><div class="piece" id="homeCompanion"></div>
   <div id="desktopArt"><div class="piece" id="deskShelf"></div><div class="piece" id="deskGirl"></div></div>
+  <section id="bookGridView" hidden aria-label="Könyvek borítói">
+   <div class="book-grid-tools">
+    <input id="bookGridSearch" type="search" aria-label="Keresés a könyvek között" placeholder="🔎 Keresés cím, szerző vagy sorozat alapján">
+    <select id="bookGridSort" aria-label="Könyvek rendezése"><option value="title">Cím szerint</option><option value="author">Szerző szerint</option><option value="newest">Újabbak elöl</option></select>
+    <p id="bookGridCount" role="status">0 könyv</p>
+   </div>
+   <div id="bookGridScroll" aria-label="Görgethető könyvborítók">
+    <div id="bookGridCards"></div>
+    <p id="bookGridEmpty" hidden></p>
+    <button id="bookGridMore" type="button" class="chip" hidden>További könyvek</button>
+   </div>
+  </section>
   <nav class="native-bottom" aria-label="Könyvespolc menü">
-  <button id="homeBtn" class="active"><svg class="ui-icon" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v11h5v-6h4v6h5V10"/></svg>Főoldal</button>
+  <button id="homeBtn" class="active" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v11h5v-6h4v6h5V10"/></svg>Főoldal</button>
   <button id="categoriesBtn"><svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Kategóriák</button>
   <button id="favoritesBtn"><svg class="ui-icon" viewBox="0 0 24 24" style="fill:currentColor"><path d="M12 21S2 14 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 6-10 13-10 13z"/></svg>Kedvencek</button>
   <button id="historyBtn"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6M12 7v5l4 2"/></svg>Előzmények</button></nav>
@@ -398,6 +444,86 @@ let books=[
 const demoBooks=books.map((b,i)=>({...b,status:i===3?'reading':'unread',cover:'',demo:true}));
 books=demoBooks.slice();
 let libraryLoaded=false;
+/* A Főoldal és a Könyvek két külön nézet, közös fejlécet és menüt használva. */
+const gridCollator=new Intl.Collator('hu',{sensitivity:'base',numeric:true});
+const gridBatch=96;
+let homeMode='shelf', gridSearchText='',gridSortMode='title',gridResults=[],gridLoaded=0,gridScrollMemory=0,gridObserver=null;
+function gridNorm(value){
+ return String(value||'').toLocaleLowerCase('hu').normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim()
+}
+function gridBooks(source,query,sort){
+ const tokens=gridNorm(query).split(/\s+/).filter(Boolean);
+ const result=source.filter(b=>{
+  if(b.status==='wishlist')return false;
+  if(!tokens.length)return true;
+  const hay=gridNorm([b.title,b.originalTitle,b.author,b.series,b.isbn].filter(Boolean).join(' '));
+  return tokens.every(t=>hay.includes(t))
+ });
+ const titleOrder=(a,b)=>gridCollator.compare(a.title||'',b.title||'')||gridCollator.compare(a.author||'',b.author||'');
+ if(sort==='author')result.sort((a,b)=>gridCollator.compare(a.author||'',b.author||'')||titleOrder(a,b));
+ else if(sort==='newest')result.sort((a,b)=>(Date.parse(b.addedAt||'')||0)-(Date.parse(a.addedAt||'')||0)||titleOrder(a,b));
+ else result.sort(titleOrder);
+ return result
+}
+function rememberBookGrid(){if(homeMode==='books'&&currentView==='home')gridScrollMemory=$('bookGridScroll').scrollTop}
+function stopGridObserver(){if(gridObserver){gridObserver.disconnect();gridObserver=null}}
+function applyHomeMode(){
+ const grid=homeMode==='books';
+ $('home').classList.toggle('books-mode',grid);
+ $('mobileArt').hidden=grid;$('homeCompanion').hidden=grid;$('desktopArt').hidden=grid;
+ $('bookGridView').hidden=!grid;
+ $('booksBtn').classList.toggle('active',grid);$('booksBtn').setAttribute('aria-pressed',String(grid));
+ $('homeBtn').classList.toggle('active',!grid);$('homeBtn').setAttribute('aria-pressed',String(!grid));
+}
+function showHomeShelf(){
+ rememberBookGrid();homeMode='shelf';stopGridObserver();dismiss();renderPage('home')
+}
+function showBooksGrid(focusSearch=false){
+ if(homeMode!=='books'){gridSearchText='';gridScrollMemory=0;gridLoaded=0}
+ homeMode='books';dismiss();renderPage('home');
+ if(focusSearch){$('bookGridSearch').focus()}
+}
+function makeGridBook(b){
+ const btn=document.createElement('button');btn.type='button';btn.className='grid-book';
+ btn.title=b.title+(b.author?' – '+b.author:'');btn.setAttribute('aria-label','Könyvadatlap: '+btn.title);
+ const cover=document.createElement('span');cover.className='grid-book-cover';
+ const placeholder=document.createElement('span');placeholder.className='grid-book-placeholder';placeholder.textContent='📖';placeholder.setAttribute('aria-hidden','true');cover.append(placeholder);
+ const url=detailsOf(b).cover;
+ if(url){const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.onerror=()=>img.remove();img.src=url;cover.append(img)}
+ if(isBookRead(b)||b.status==='reading'){const badge=document.createElement('span');badge.className='grid-book-status'+(isBookRead(b)?'':' reading');badge.textContent=isBookRead(b)?'Olvasott':'Olvasom';cover.append(badge)}
+ const title=document.createElement('span');title.className='grid-book-title';title.textContent=b.title;
+ const author=document.createElement('span');author.className='grid-book-author';author.textContent=b.author||'';
+ btn.append(cover,title,author);btn.onclick=()=>{rememberBookGrid();openBookDetail(b.id)};return btn
+}
+function appendGridBooks(amount=gridBatch){
+ if(homeMode!=='books'||currentView!=='home')return;
+ const host=$('bookGridCards'),end=Math.min(gridResults.length,gridLoaded+amount),frag=document.createDocumentFragment();
+ for(let i=gridLoaded;i<end;i++)frag.append(makeGridBook(gridResults[i]));
+ host.append(frag);gridLoaded=end;
+ $('bookGridMore').hidden=gridLoaded>=gridResults.length;
+ if(gridLoaded>=gridResults.length)stopGridObserver();
+}
+function renderBookGrid(preserve=false){
+ if(homeMode!=='books'||currentView!=='home')return;
+ const scroll=$('bookGridScroll');
+ const restore=preserve?gridScrollMemory:0,limit=preserve?Math.max(gridBatch,gridLoaded):gridBatch;
+ stopGridObserver();gridResults=gridBooks(books,gridSearchText,gridSortMode);gridLoaded=0;
+ $('bookGridSearch').value=gridSearchText;$('bookGridSort').value=gridSortMode;
+ $('bookGridCards').replaceChildren();$('bookGridCount').textContent=gridResults.length.toLocaleString('hu-HU')+' könyv';
+ $('bookGridEmpty').hidden=gridResults.length!==0;
+ $('bookGridEmpty').textContent=gridSearchText?'Nincs találat a keresésre.':'Még nincs könyv. A főoldalon hozzáadhatsz könyveket vagy könyvmappát.';
+ appendGridBooks(limit);scroll.scrollTop=restore;gridScrollMemory=scroll.scrollTop;
+ if(gridLoaded<gridResults.length&&typeof IntersectionObserver==='function'){
+  gridObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))appendGridBooks()},{root:scroll,rootMargin:'350px'});gridObserver.observe($('bookGridMore'))
+ }
+}
+function initBookGrid(){
+ $('bookGridSearch').oninput=e=>{gridSearchText=e.target.value;gridScrollMemory=0;renderBookGrid(false)};
+ $('bookGridSort').onchange=e=>{gridSortMode=e.target.value;gridScrollMemory=0;renderBookGrid(false)};
+ $('bookGridScroll').onscroll=()=>{if(homeMode==='books'&&currentView==='home')gridScrollMemory=$('bookGridScroll').scrollTop};
+ $('bookGridMore').onclick=()=>appendGridBooks();
+}
+
 // A kiválasztott mappa könyvei csak fájlhivatkozások, nem másolatok.
 const FOLDER_RECORD_ID='__konyvespolcom_local_folder_v1__';
 let folderRows=[],folderHandle=null,folderName='',folderBusy=false,folderConnected=false,folderCoverURLs=new Set(),folderTargetId=null,folderTargetView='home',folderStatus='';
@@ -420,7 +546,7 @@ if(addTile){el.type='button';el.setAttribute('aria-label','Könyv vagy könyvmap
 if(!book){el.innerHTML='<span>'+((i===2)?'Most olvasom':'Új könyv helye')+'</span>';scene.append(el);return}
 el.type='button';const read=isBookRead(book);el.setAttribute('aria-label',book.title+(read?' – Olvasott':i>=3?' – Új':i===2?' – Most olvasom':''));el.title=book.title;el.style.background=palette[i%palette.length].split(' traditional')[0];const mark=read?'<span class="badge-read">Olvasott</span>':i>=3?'<span class="badge-new">Új</span>':i===2?'<span class="badge-reading">Olvasom</span>':'';
 el.innerHTML='<span class="cover-symbol">✦</span><strong class="cover-title">'+esc(book.title)+'</strong><span class="cover-author">'+esc(book.author)+'</span>'+mark;if(book.cover){const img=document.createElement('img');img.className='cover-img';img.alt=book.title+' borítója';img.src=book.cover;img.onload=()=>el.classList.add('has-image');img.onerror=()=>{img.remove();el.classList.remove('has-image')};el.insertBefore(img,el.firstChild)}
-el.onclick=()=>openTOC(book.id);scene.append(el)})}}
+el.onclick=()=>openTOC(book.id);scene.append(el)})}if(homeMode==='books'&&currentView==='home')renderBookGrid(true)}
 const KEY='konyvespolcom_polc_toc_proba_v1';
 const linkedSite=/^https?:$/.test(location.protocol)&&/\/konyvespolcom\/(?:index\.html)?$/.test(location.pathname);
 let linkedRows=null;
@@ -484,7 +610,7 @@ function sampleNote(){return libraryLoaded?(linkedSite?'<p class="note">Az össz
 function row(book,mode){return '<div class="bookRow"><button class="openBook" data-book="'+esc(book.id)+'">'+(mode==='series'?'<span class="series-volume">'+(volumeNumber(book.vol)!==null?esc(String(book.vol).replace('.',','))+'. kötet':'Kötetszám nélkül')+'</span>':'')+esc(book.title)+(mode==='series'&&book.status==='wishlist'?'<span class="series-wish">Kívánságlista</span>':'')+(isBookRead(book)?'<span class="list-read-badge">Olvasott</span>':'')+(book.author?'<small>'+esc(book.author)+'</small>':'')+'</button>'+(mode==='uncategorized'?'<button type="button" class="otherEdit" data-move-book="'+esc(book.id)+'" aria-label="Kategória szerkesztése: '+esc(book.title)+'">✎ Szerkesztés</button>':'')+'<button class="heart" data-fav="'+esc(book.id)+'" aria-label="Kedvenc: '+esc(book.title)+'">'+(data.favs.includes(book.id)?'♥':'♡')+'</button></div>'}
 function bindRows(refresh){$('body').querySelectorAll('[data-book]').forEach(x=>x.onclick=()=>openTOC(x.dataset.book));$('body').querySelectorAll('[data-fav]').forEach(x=>x.onclick=()=>{toggleFav(x.dataset.fav);refresh()})}
 function bookList(title,list){show(title,sampleNote()+'<div class="list">'+(list.length?list.map(row).join(''):'<p>Még nincs könyv ebben a nézetben.</p>')+'</div>');bindRows(()=>bookList(title,list))}
-function search(){show('Keresés','<input id="q" type="search" placeholder="Keresés cím vagy szerző alapján" aria-label="Keresés"><div id="results"></div>'+sampleNote());const q=$('q');const draw=()=>{const v=q.value.toLocaleLowerCase('hu');$('results').innerHTML='<div class="list">'+books.filter(b=>(b.title+' '+b.author).toLocaleLowerCase('hu').includes(v)).map(row).join('')+'</div>';bindRows(draw)};q.oninput=draw;draw();q.focus()}
+function search(){showBooksGrid(true)}
 function volumeNumber(value){const s=String(value??'').trim().replace(',','.');if(!/^\d+(?:\.\d+)?$/.test(s))return null;const n=Number(s);return Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER?n:null}
 function seriesGroups(list){const grouped=new Map();for(const b of list){const name=String(b.series||'').trim();if(!name)continue;const key=name.toLocaleLowerCase('hu');if(!grouped.has(key))grouped.set(key,{name,items:[]});grouped.get(key).items.push(b)}return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name,'hu')).map(g=>({...g,items:g.items.slice().sort((a,b)=>(volumeNumber(a.vol)??Infinity)-(volumeNumber(b.vol)??Infinity)||a.title.localeCompare(b.title,'hu'))}))}
 function missingVolumes(items){
@@ -594,8 +720,8 @@ piece('deskShelf','shelf',148,510,669,570,[]);
 piece('deskGirl','shelf',148,1039,669,313,[]);
 piece('tocIllustration','toc',124,1110,782,357,[]);
 $('searchBtn').onclick=search;$('settingsBtn').onclick=settings;
-$('booksBtn').onclick=()=>{dismiss();page('home')};$('seriesBtn').onclick=series;$('tagsBtn').onclick=()=>openPostcard(new Date().getMonth(),'home');
-$('homeBtn').onclick=()=>{dismiss();page('home')};$('categoriesBtn').onclick=categories;$('favoritesBtn').onclick=favs;$('historyBtn').onclick=history;
+$('booksBtn').onclick=()=>showBooksGrid();$('seriesBtn').onclick=series;$('tagsBtn').onclick=()=>openPostcard(new Date().getMonth(),'home');
+$('homeBtn').onclick=showHomeShelf;$('categoriesBtn').onclick=categories;$('favoritesBtn').onclick=favs;$('historyBtn').onclick=history;
 $('tocClose').onclick=closeTOC;$('resumeBtn').onclick=resume;
 const chapterList=$('chapterList');chapters.forEach((name,i)=>{const btn=document.createElement('button');btn.className='chapter';btn.type='button';btn.innerHTML='<span>'+(i+1)+'. Fejezet – '+esc(name)+'</span><span class="arr">▶</span>';btn.onclick=()=>readChapter(i);chapterList.append(btn)});
 renderShelfSlots();
@@ -676,7 +802,13 @@ const ownSave=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));return tru
 function statusText(message){show('Könyvespolc','<p>'+esc(message)+'</p>')}
 function staySave(){save();return ownSave()}
 function mkID(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)}
-function renderPage(id){if(currentView==='reader'&&id!=='reader'){commitTime();readingSince=0}currentView=id;for(const k of ['home','bookdetail','overview','toc','reader','stats','postcard'])$(k).hidden=k!==id;window.scrollTo(0,0);if(id==='reader'&&!readingSince)readingSince=Date.now();if(id==='home')renderShelfSlots()}
+function renderPage(id){
+ if(currentView==='home'&&id!=='home'){rememberBookGrid();stopGridObserver()}
+ if(currentView==='reader'&&id!=='reader'){commitTime();readingSince=0}
+ currentView=id;for(const k of ['home','bookdetail','overview','toc','reader','stats','postcard'])$(k).hidden=k!==id;window.scrollTo(0,0);
+ if(id==='reader'&&!readingSince)readingSince=Date.now();
+ if(id==='home'){applyHomeMode();if(homeMode==='books')renderBookGrid(true);else renderShelfSlots()}
+}
 function logDay(){let d=data.dailyLog[dayKey()];if(!d)d=data.dailyLog[dayKey()]={seconds:0,visits:{}};d.visits=d.visits||{};return d}
 function commitTime(){if(!readingSince)return;const delta=Math.max(0,Math.min(60000,Date.now()-readingSince));if(!selected?.demo&&selected?.file){let d=logDay(),sec=Math.round(delta/1000),hour=new Date().getHours(),block=hour<10?'Reggel':hour<17?'Napközben':'Este';d.seconds+=sec;d.timeBlocks=d.timeBlocks||{};d.timeBlocks[block]=(d.timeBlocks[block]||0)+sec}readingSince=Date.now();ownSave()}
 setInterval(()=>{if(currentView==='reader')commitTime()},30000);
@@ -987,7 +1119,7 @@ function editYearGoal(){show('Éves olvasási kihívás','<input id="yGoal" type
 function openStats(from='home'){returnFromStats=from;dismiss();renderPage('stats');renderStats()}
 function renderStats(){let s=calcStats(postMonth),p=Math.round(100*s.completed/data.yearGoal);renderBookTower(s.completedBooks);$('towerGoal').innerHTML='<button id="yearGoalButton">'+YEAR+'-os olvasási kihívás: '+s.completed+' / '+data.yearGoal+' könyv ⭐</button><div class="progress-track"><i style="width:'+Math.min(100,p)+'%"></i></div><small>'+p+'% · '+(p>=100?'Cél teljesítve!':'Még '+Math.max(0,data.yearGoal-s.completed)+' könyv a célig!')+'</small>';$('yearGoalButton').onclick=editYearGoal;$('statNumbers').innerHTML='<div class="statbox"><span>📖</span><div>Elolvasott oldalak</div><b>'+s.totalPages.toLocaleString('hu-HU')+' oldal</b></div><div class="statbox"><span>🔥</span><div>Olvasási sorozat</div><b>'+s.streak.current+' nap</b><small>Legjobb: '+s.streak.best+' nap</small></div><div class="statbox"><span>⌛</span><div>Átlagos tempó</div><b>'+(s.totalSeconds?Math.round(s.totalPages*3600/s.totalSeconds):0)+' oldal / óra</b></div>';const max=Math.max(1,...s.monthly);$('statChart').innerHTML=s.monthly.map((n,i)=>'<button class="month-column" data-month="'+i+'" title="'+MONTHS[i]+': '+n+' oldal"><b>'+n+'</b><i style="height:'+Math.max(1,n/max*75)+'%"></i><span>'+['Jan','Feb','Már','Ápr','Máj','Jún','Júl','Aug','Sze','Okt','Nov','Dec'][i]+'</span></button>').join('');$('statChart').querySelectorAll('[data-month]').forEach(x=>x.onclick=()=>openPostcard(+x.dataset.month));const sum=Object.values(s.genreCount).reduce((a,b)=>a+b,0);$('statGenres').innerHTML=sum?Object.entries(s.genreCount).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,n])=>'<span class="genre-label">'+esc(k)+': '+Math.round(n/sum*100)+'%</span>').join(''):'<span style="font-size:12px">Még nincs valódi olvasási adat.</span>'}
 $('statsClose').onclick=()=>{renderPage(returnFromStats);if(returnFromStats==='overview')renderOverview()};$('openPostcard').onclick=()=>openPostcard(postMonth);
-const menuFns=[['🏠 Főoldal',()=>renderPage('home')],['📚 Könyveim',()=>bookList('Könyveim',books)],['🔎 Keresés',search],['📖 Olvasó',()=>{if(selected)openBookOverview(selected.id);else renderPage('home')}],['📚 Sorozatok',series],['⭐ Kívánságlista',()=>bookList('Kívánságlista',books.filter(b=>b.status==='wishlist'))],['📊 Statisztika',()=>{}],['⚙ Beállítások',()=>openSettings()]];
+const menuFns=[['🏠 Főoldal',showHomeShelf],['📚 Könyveim',()=>showBooksGrid()],['🔎 Keresés',search],['📖 Olvasó',()=>{if(selected)openBookOverview(selected.id);else renderPage('home')}],['📚 Sorozatok',series],['⭐ Kívánságlista',()=>bookList('Kívánságlista',books.filter(b=>b.status==='wishlist'))],['📊 Statisztika',()=>{}],['⚙ Beállítások',()=>openSettings()]];
 menuFns.forEach(([n,f],i)=>{let b=document.createElement('button');b.textContent=n;if(i===6)b.className='active';b.onclick=f;$('statsMenu').append(b)});
 function monthData(i){const s=calcStats(i);return [['📚','Elolvasott könyvek',s.monthDone+' könyv'],['📖','Elolvasott oldalak',s.monthPages+' oldal'],['💗','Hónap kedvence',s.favourite],['🔥','Leghosszabb sorozat',s.monthBest+' nap'],['🌙','Kedvenc napszak',s.favoriteTime]]}
 function openPostcard(i,from=currentView==='postcard'?postcardReturn:currentView==='home'?'home':'stats'){postcardReturn=from;postMonth=i;dismiss();renderPage('postcard');if($('postCaption'))$('postCaption').textContent=MONTHS[i]+'i kuckózás veled 🐾';$('postTitle').textContent='✨ '+MONTHS[i]+'i olvasási képeslap ✨';$('postMonth').innerHTML=MONTHS.map((m,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+m+'</option>').join('');$('postRows').innerHTML=monthData(i).map(([icon,label,value])=>'<div class="post-row"><span>'+icon+'</span><div>'+label+'<b>'+esc(value)+'</b></div></div>').join('');$('postStatus').textContent=''}
@@ -1033,6 +1165,7 @@ piece('statTower','statCleared',54,189,772,733,[],false);
 $('statTower').insertAdjacentHTML('beforeend','<div class="tower-title">✦ Éves kihívás &amp; Könyvtorony ✦</div><div class="tower-goal" id="towerGoal"></div><div id="liveBookTower" class="tower-stack" role="img" aria-label="0 elolvasott könyv"></div>');
 
 piece('postArt','postcard',346,239,400,458,[]);$('postArt').insertAdjacentHTML('beforeend','<div class="post-caption" id="postCaption"></div>');
+initBookGrid();applyHomeMode();
 if(linkedSite)mergeCatalog();else try{const linked=JSON.parse(localStorage.getItem('myLibraryBooks'));if(Array.isArray(linked))importMetadata(linked)}catch(e){}
 const readerStartup=initReaderFiles(),detailStartup=loadDetailRecords();
 readerStartup.then(autoConnectFolder).catch(e=>console.warn('Könyvmappa:',e.message));
