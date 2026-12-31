@@ -1204,8 +1204,8 @@
                 const items = grouped[s].sort((a,b) => (parseFloat(a.vol)||0) - (parseFloat(b.vol)||0));
                 const numbers = [...new Set(items.map(b => parseFloat(String(b.vol || '').replace(',', '.'))).filter(n => Number.isInteger(n) && n > 0))].sort((a,b) => a-b);
                 const missing = [];
-                if (numbers.length > 1) {
-                    for (let n = numbers[0]; n < numbers[numbers.length - 1]; n++) {
+                if (numbers.length) {
+    for (let n = 1; n < numbers[numbers.length - 1]; n++) {
                         if (!numbers.includes(n)) missing.push(n);
                     }
                 }
