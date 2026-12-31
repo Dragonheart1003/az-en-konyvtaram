@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Az én Könyvtáram</title>
+    <link rel="manifest" href="./manifest.json">
     <style>
         * {
             box-sizing: border-box;
@@ -450,6 +451,7 @@
         <button class="nav-pill" onclick="showView('wishlist', this)">⭐ Kívánságlista</button>
         <button class="nav-pill" onclick="showView('stats', this)">📊 Statisztika</button>
         <button class="nav-pill" onclick="showView('settings', this)">⚙️ Beállítások</button>
+        <button class="nav-pill" onclick="openKonyvespolc()">📖 Könyvespolcom</button>
     </nav>
 
     <!-- EGYMÁS ALATTI, KESKENYÍTETT FŐMENÜ KÁRTYÁK -->
@@ -725,9 +727,54 @@
             return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
         }
 
-        function persist() {
-            localStorage.setItem('myLibraryBooks', JSON.stringify(books));
+        // Közös könyvlista: csak a helyben megváltoztatott mezőket írjuk vissza.
+        let libraryBaseline = JSON.parse(JSON.stringify(books));
+        function persist(replaceCatalog = false) {
+            let result = books;
+            if (!replaceCatalog) {
+                const latest = JSON.parse(localStorage.getItem('myLibraryBooks') || '[]');
+                if (!Array.isArray(latest)) throw new Error('Érvénytelen könyvlista.');
+                const before = new Map(libraryBaseline.map(b => [String(b.id), b]));
+                const now = new Map(books.map(b => [String(b.id), b]));
+                const existing = new Map(latest.map(b => [String(b.id), b]));
+                const changed = (a,b) => JSON.stringify(a) !== JSON.stringify(b);
+                result = [];
+                for (const b of books) {
+                    const id = String(b.id), old = before.get(id), fresh = existing.get(id);
+                    if (!old) { result.push(b); continue; }
+                    if (!fresh) continue; // ne támasszuk fel a másik ablakban törölt könyvet
+                    const merged = {...fresh};
+                    for (const key of new Set([...Object.keys(old), ...Object.keys(b)])) {
+                        if (changed(old[key], b[key])) {
+                            if (Object.hasOwn(b,key)) merged[key] = b[key];
+                            else delete merged[key];
+                        }
+                    }
+                    result.push(merged);
+                }
+                for (const b of latest) if (!before.has(String(b.id))&&!now.has(String(b.id))) result.push(b);
+            }
+            localStorage.setItem('myLibraryBooks', JSON.stringify(result));
+            books = result;
+            libraryBaseline = JSON.parse(JSON.stringify(result));
             localStorage.setItem('myReadingGoals', JSON.stringify(readingGoals));
+        }
+        function refreshLinkedLibrary() {
+            try {
+                const next = JSON.parse(localStorage.getItem('myLibraryBooks') || '[]');
+                if (!Array.isArray(next)) return;
+                books = next;
+                libraryBaseline = JSON.parse(JSON.stringify(next));
+                renderBooks(); renderWishlist(); renderSeries(); renderStats();
+            } catch (e) { console.warn('Könyvtár frissítése:', e); }
+        }
+        window.addEventListener('storage', e => { if (e.key === 'myLibraryBooks') refreshLinkedLibrary(); });
+        window.addEventListener('pageshow', e => { if (e.persisted) refreshLinkedLibrary(); });
+        window.addEventListener('focus', refreshLinkedLibrary);
+        function openKonyvespolc(id) {
+            const url = new URL('./konyvespolcom/', location.href);
+            if (id !== undefined) url.searchParams.set('book', String(id));
+            location.assign(url.href);
         }
 
         function showView(viewId, btnEl) {
@@ -963,6 +1010,7 @@
             if (safeStatus === 'unread' || safeStatus === 'wishlist') readingStart = '';
             if (safeStatus === 'read' && !readingEnd) { readingEnd = today; if (!readingStart) readingStart = today; }
             const book = {
+                ...(existingBook || {}),
                 id: existingBook ? existingBook.id : Date.now(),
                 title,
                 originalTitle,
@@ -1127,6 +1175,7 @@
                         <div class="book-actions">
                             <button class="mini-btn" onclick="toggleFav(${b.id})">${b.fav ? '❤️ Kedvenc' : '🤍 Kedvenc'}</button>
                             <button class="mini-btn" onclick="cycleRating(${b.id})">${stars}</button>
+                            ${isEbook && b.status !== 'wishlist' ? `<button class="mini-btn" style="background:#dcfce7;color:#166534;" onclick="openKonyvespolc(${b.id})">📖 Olvasás</button>` : ''}
                             <button class="mini-btn" onclick="toggleFormat(${b.id})">🔄 ${isEbook ? 'Nyomtatottra' : 'E-bookra'}</button>
                             ${b.status !== 'reading' ? `<button class="mini-btn" style="background:#ede9fe;color:#6d28d9;" onclick="markReading(${b.id})">📖 Éppen olvasom</button>` : ''}
                             ${b.status !== 'read' ? `<button class="mini-btn" onclick="markRead(${b.id})">✅ Kiolvasva</button>` : ''}
@@ -1479,7 +1528,7 @@
                     } else {
                         return alert('Hibás JSON formátum!');
                     }
-                    persist();
+                    persist(true);
                     alert('Sikeres visszatöltés! 💖');
                     triggerNav('books');
                 } catch {
