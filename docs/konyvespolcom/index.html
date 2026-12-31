@@ -364,6 +364,15 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
  #bookdetail .detail-primary-actions button{flex:1 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
  #bookdetail .detail-format-row{padding-top:8px}
 }
+/* Évválasztó a meglévő fejlécben: a könyvtorony helye nem csökken. */
+#stats>.ribbon{gap:7px;flex-wrap:wrap}
+.stats-header-title{margin-right:auto;min-width:0}
+.stats-year-picker{display:flex;align-items:center;justify-content:center;gap:4px;flex:0 0 auto}
+.stats-year-picker .year-arrow{min-width:32px;height:34px;padding:0 5px;font-size:23px;line-height:1;font-weight:800}
+.stats-year-picker .year-arrow:disabled{opacity:.42;cursor:default}
+#statsYear{margin:0;width:88px;min-width:0;max-width:100%;height:34px;padding:3px 5px;background:#fff3d4;color:#345f46;font-size:15px;font-weight:800}
+#statsClose{flex:0 0 auto}
+@media(max-width:400px){#stats>.ribbon{padding:8px;gap:4px;font-size:14px}.stats-year-picker{gap:3px}.stats-year-picker .year-arrow{min-width:25px;height:32px}#statsYear{height:32px;width:72px;font-size:14px}#statsClose{width:30px;height:30px}}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
@@ -437,7 +446,7 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
  <footer class="readerFoot"><button class="round" id="prev">◀ Előző oldal</button><input id="pageSlide" type="range" min="0" max="4" value="0" aria-label="Olvasási haladás"><button class="green-btn" id="next">Következő oldal ▶</button></footer>
 </main>
 <main id="stats" class="page stats-page" hidden><div class="piece stats-full-water" id="statsFullWater"></div>
- <header class="ribbon"><span>📊 Statisztika</span><button class="x" id="statsClose" aria-label="Bezárás">×</button></header>
+ <header class="ribbon"><span class="stats-header-title">📊 Statisztika</span><div class="stats-year-picker" aria-label="Statisztika éve"><button type="button" class="cream-btn year-arrow" id="statsPrevYear" aria-label="Előző év">‹</button><select id="statsYear" aria-label="Év kiválasztása"></select><button type="button" class="cream-btn year-arrow" id="statsNextYear" aria-label="Következő év">›</button></div><button class="x" id="statsClose" aria-label="Bezárás">×</button></header>
  <nav class="stats-menu" id="statsMenu"></nav>
  <div class="stats-main">
   <div class="tower-stage" id="statTower"><div class="tower-title">✦ Éves kihívás &amp; Könyvtorony ✦</div><div class="tower-goal" id="towerGoal"></div></div>
@@ -567,7 +576,7 @@ function bookPageCount(value){const x=String(value??'').trim().replace(/\s+(?:ol
 function categoryKey(value){return String(value??'').trim().normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('hu').replace(/[\s_\-\u2010-\u2015]+/g,' ').trim()}
 function tagList(value,split=true){if(Array.isArray(value))return value.flatMap(x=>tagList(x,false));if(typeof value!=='string')return [];return (split?value.split(/[,;]/):[value]).map(x=>x.trim()).filter(x=>x&&x.length<=200)}
 function uniqueTags(values){const found=new Map();for(const tag of values.flatMap(x=>tagList(x,false))){const key=categoryKey(tag);if(key&&!found.has(key))found.set(key,tag)}return [...found.values()]}
-function normalizeBook(b,i){const title=String(b.title||b.name||'').trim();if(!title)return null;const tag=uniqueTags([...tagList(b.tags),...tagList(b.categories),...tagList(b.category)]);const genre=String(b.genre||tag[0]||'Egyéb');const rawCover=[b.cover,b.coverUrl,b.coverURL,b.coverData,b.coverImage,b.thumbnail,b.image].find(v=>safeCover(v));return {id:'lib:'+String(b.id??i),title,author:String(b.author||''),isbn:bookISBN(b.isbn),originalTitle:String(b.originalTitle||''),libraryFormat:normalizeOwnershipFormat(b.libraryFormat)||normalizeOwnershipFormat(b.format),genre,series:String(b.series||'').trim(),vol:String(b.vol??b.seriesIndex??b.series_index??b.seriesVolume??b.volume??'').trim(),tags:tag,cover:safeCover(rawCover),pages:bookPageCount(b.pages)||bookPageCount(b.pageCount)||bookPageCount(b.page_count)||bookPageCount(b.numPages),description:cleanDescription(b.description||b.comments||b.summary||b.desc||b.blurb||b.synopsis||''),status:String(b.status||''),readingStart:b.readingStart||'',addedAt:b.addedAt||b.addedDate||b.createdAt||b.createdDate||'',demo:false}}
+function normalizeBook(b,i){const title=String(b.title||b.name||'').trim();if(!title)return null;const tag=uniqueTags([...tagList(b.tags),...tagList(b.categories),...tagList(b.category)]);const genre=String(b.genre||tag[0]||'Egyéb');const rawCover=[b.cover,b.coverUrl,b.coverURL,b.coverData,b.coverImage,b.thumbnail,b.image].find(v=>safeCover(v));return {id:'lib:'+String(b.id??i),title,author:String(b.author||''),isbn:bookISBN(b.isbn),originalTitle:String(b.originalTitle||''),libraryFormat:normalizeOwnershipFormat(b.libraryFormat)||normalizeOwnershipFormat(b.format),genre,series:String(b.series||'').trim(),vol:String(b.vol??b.seriesIndex??b.series_index??b.seriesVolume??b.volume??'').trim(),tags:tag,cover:safeCover(rawCover),pages:bookPageCount(b.pages)||bookPageCount(b.pageCount)||bookPageCount(b.page_count)||bookPageCount(b.numPages),description:cleanDescription(b.description||b.comments||b.summary||b.desc||b.blurb||b.synopsis||''),status:String(b.status||''),readingStart:b.readingStart||'',readingEnd:b.readingEnd||'',addedAt:b.addedAt||b.addedDate||b.createdAt||b.createdDate||'',demo:false}}
 function setKonyvespolcBooks(value){const raw=Array.isArray(value)?value:Array.isArray(value?.books)?value.books:null;if(!raw)throw Error('Nem található könyvlista a fájlban.');books=raw.filter(b=>b&&typeof b==='object').map(normalizeBook).filter(Boolean);libraryLoaded=true;selected=books[0]||null;renderShelfSlots();return books.length}
 function isBookRead(b){return !!b&&(b.linkedLibraryId!=null?b.status==='read':!!(data.finished?.[b.id]||data.finishedDemo?.[b.id]||(b.status==="read"&&!data.unfinished?.[b.id])))}
 function shelfSelection(){let available=books.filter(b=>b.status!=='wishlist');const uploaded=b=>{const t=Date.parse(b.addedAt||'');return Number.isFinite(t)?t:-Infinity};available=available.slice().sort((a,b)=>uploaded(b)-uploaded(a));const newest=available.slice(0,3);while(newest.length<3)newest.push(null);const reading=available.find(b=>b.id===data.currentReadingId)||available.filter(b=>b.status==='reading'&&!isBookRead(b)).sort((a,b)=>(Date.parse(b.readingStart)||0)-(Date.parse(a.readingStart)||0))[0]||null;return [null,null,reading,...newest]}
@@ -834,6 +843,19 @@ function refreshCompanion(){const original=data.companionOriginal===true;const s
 function readerCompanion(){if(data.companionOriginal)piece('readerWatermark','companion',80,315,1320,970,[]);else piece('readerWatermark','companionRestored',25,25,1398,1036,[])}
 document.documentElement.style.setProperty('--companion-logo','url('+art[data.companionOriginal?'companion':'companionRestored'].src+')');
 Object.assign(data,{entries:data.entries||{},marks:data.marks||{},dailyLog:data.dailyLog||{},finished:data.finished||{},finishedDemo:data.finishedDemo||{},unfinished:data.unfinished||{},yearGoal:data.yearGoal||35,dailyGoal:data.dailyGoal||30,positions:data.positions||{}});
+function normalizeYearGoals(state){
+ const goals={};
+ if(state.yearGoals&&typeof state.yearGoals==='object'&&!Array.isArray(state.yearGoals)){
+  for(const [key,value] of Object.entries(state.yearGoals)){
+   const year=Number(key),goal=Number(value);
+   if(String(year)===key&&Number.isSafeInteger(year)&&year>=2024&&year<=9999&&Number.isInteger(goal)&&goal>=1&&goal<=1000)goals[key]=goal
+  }
+ }else{
+  const old=Number(state.yearGoal);goals[2026]=Number.isInteger(old)&&old>=1&&old<=1000?old:35
+ }
+ return goals
+}
+data.yearGoals=normalizeYearGoals(data);
 function markBookRead(b,read=true){if(!b)return;const finished=b.demo?data.finishedDemo:data.finished,wasRead=isBookRead(b);
  if(read){const wasUnfinished=data.unfinished[b.id];delete data.unfinished[b.id];if(!finished[b.id]&&(!wasRead||wasUnfinished))finished[b.id]={date:dayKey(),title:b.title,genre:b.genre};data.currentReadingId=b.id}
  else{delete finished[b.id];data.unfinished[b.id]=true}
@@ -843,7 +865,9 @@ function markBookRead(b,read=true){if(!b)return;const finished=b.demo?data.finis
  if(synced&&read&&!wasRead)offerLinkedRating(b);
 }
 const dayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const YEAR=new Date().getFullYear();
+const FIRST_STATS_YEAR=2024;
+function currentStatsYear(){return Math.max(FIRST_STATS_YEAR,new Date().getFullYear())}
+let statsYear=currentStatsYear(),postYear=statsYear;
 const MONTHS=['Január','Február','Március','Április','Május','Június','Július','Augusztus','Szeptember','Október','November','December'];
 const MARKS=[{name:'Erdei Tündér',icon:'🌿🧚'},{name:'Varázs Macska',icon:'✨🐈'},{name:'Éjszakai Hold',icon:'🌙'},{name:'Holdfény Bagoly',icon:'🌙🦉'},{name:'Varázsfüzet',icon:'✨📖'}];
 let currentView='home',returnFromStats='home',postcardReturn='stats',tocReturn='overview',activeDoc=null,bookLoadToken=0,renderToken=0,readingSince=0,selectionText='',noteTab='Szereplő',editEntry=null,postMonth=new Date().getMonth();
@@ -1064,6 +1088,7 @@ function mergeCatalog(){
  }
  books=real.length||linkedRows!==null?real:demoBooks.slice();libraryLoaded=real.length>0||linkedRows!==null;renderShelfSlots();
  if(selected){const next=books.find(b=>b.id===selected.id);if(next){if(currentView==='reader'){Object.assign(selected,{status:next.status,readingStart:next.readingStart,readingEnd:next.readingEnd,rating:next.rating,linkedLibraryId:next.linkedLibraryId})}else if(currentView==='bookdetail'){selected=next;renderBookDetail()}else if(currentView==='overview'){selected=next;$('finishBook').textContent=isBookRead(selected)?'✓ Olvasott – visszavonás':'✓ Befejeztem';$('previewText').textContent=selected.file?'A könyv olvasásra kész.':selected.demo?'Ez egy próbakönyv.':'Válaszd ki újra a könyvmappát vagy csatolj könyvfájlt.'}}}
+ if(currentView==='stats')renderStats();
 }
 function copyReaderIdentity(from,to){
  let changed=false;
@@ -1213,21 +1238,119 @@ $('localBookFolder').onchange=e=>{
 async function initReaderFiles(){try{readerDB=await getReaderDB();const allStored=await dbAll('books'),catalog=allStored.find(b=>b.id===BACKUP_CATALOG_ID);if(catalog&&Array.isArray(catalog.catalog))metaBooks=catalog.catalog;const folderRecord=allStored.find(b=>b.id===FOLDER_RECORD_ID);if(folderRecord){folderName=String(folderRecord.name||'');folderHandle=folderRecord.handle||null;if(Array.isArray(folderRecord.catalog)&&!folderConnected)folderRows=folderRecord.catalog.map(b=>({...b,folderBacked:true,cover:persistentCover(b.cover)}));}const stored=allStored.filter(b=>b.file).sort((a,b)=>(b.added||0)-(a.added||0));fileBooks=stored.map(fileBook);mergeCatalog();for(const b of stored){if(b.format!=='epub'||(b.seriesMetaChecked&&b.detailMetaChecked&&b.categoryMetaChecked))continue;try{const m=await epubMeta(b.file,!b.cover);const updated={...b,cover:b.cover||m.cover,pages:bookPageCount(b.pages)||m.pages,description:b.description||m.description,detailMetaChecked:true,categoryMetaChecked:true,series:b.series||m.series,vol:String(b.vol??'').trim()||m.vol,tags:uniqueTags([...tagList(b.tags),...m.tags]),seriesMetaChecked:true};await dbPut(updated);fileBooks=fileBooks.map(f=>f.id===String(b.id)?fileBook(updated):f)}catch(e){console.warn('Sorozatadatok:',e.message)}}mergeCatalog();const oldNotes=await dbAll('notes');for(const n of oldNotes){const b=books.find(x=>x.title===n.book);if(!b)continue;const list=data.entries[b.id]||[];if(!list.some(x=>x.id==='old:'+n.id)){list.push({id:'old:'+n.id,type:n.type||'Jegyzet',title:'',text:n.text||'',chapter:n.chapter||'',page:n.page||0});data.entries[b.id]=list}}ownSave()}catch(e){console.warn(e.message)}}
 $('actualBookFile').onchange=async e=>{const pickedFormat=e.target.dataset.bookFormat||'all',picked=[...e.target.files],files=picked.filter(f=>pickedFormat==='all'||f.name.toLowerCase().endsWith('.'+pickedFormat));e.target.value='';if(!files.length){if(picked.length)statusText('Válassz megfelelő formátumú könyvfájlt.');return}const sourceView=currentView,target=(sourceView==='overview'||sourceView==='bookdetail')&&files.length===1?selected:null;let imported=[];for(const file of files){try{const format=file.name.split('.').pop().toLowerCase();if(!['epub','pdf'].includes(format))continue;let title=file.name.replace(/\.(epub|pdf)$/i,''),author='',cover='',series='',vol='',tags=[],pages=0,description='',seriesMetaChecked=false,detailMetaChecked=false,categoryMetaChecked=false;if(format==='epub'){try{const m=await epubMeta(file);title=m.title;author=m.author;cover=m.cover;series=m.series;vol=m.vol;tags=m.tags;pages=m.pages;description=m.description;seriesMetaChecked=true;detailMetaChecked=true;categoryMetaChecked=true}catch(err){console.warn(err.message)}}const b={id:target&&!target.demo?target.id:mkID(),title:target&&!target.demo?target.title:title,author:author||target?.author||'',format,file,cover:cover||target?.cover||'',genre:target?.genre||'Egyéb',pages:bookPageCount(target?.pages)||pages,description:target?.description||description,detailMetaChecked,categoryMetaChecked,series:target?.series||series,vol:target?.vol||vol,tags:uniqueTags([...tagList(target?.tags),...tags]),seriesMetaChecked,added:Date.now()};if(!readerDB)try{readerDB=await getReaderDB()}catch(e){}if(readerDB){try{await dbPut(b)}catch(e){console.warn('Nem sikerült tartósan menteni.',e.message)}}fileBooks=[fileBook(b),...fileBooks.filter(x=>x.id!==b.id)];docCache.delete(b.id);imported.push(b)}catch(err){console.warn(err.message)}}mergeCatalog();if(imported.length){dismiss();if(target){const matched=books.find(b=>b.id===target.id)||books.find(b=>b.title===imported[0].title);if(matched){if(sourceView==='bookdetail')openBookDetail(matched.id);else openBookOverview(matched.id)}else renderPage('home')}else renderPage('home')}else statusText('Nem sikerült könyvfájlt beolvasni.')};
 // Actual reading statistics (demo pages do not count).
-function calcStats(month){const year=new Date().getFullYear(),prefix=year+'-'+String(month+1).padStart(2,'0');let totalPages=0,totalSeconds=0,monthly=Array(12).fill(0),monthVisits=[],genreCount={},timeBlocks={},monthDates=[];for(const [k,d] of Object.entries(data.dailyLog)){if(!k.startsWith(String(year)+'-'))continue;const visits=Object.values(d.visits||{});totalPages+=visits.length;totalSeconds+=d.seconds||0;monthly[+k.slice(5,7)-1]+=visits.length;for(const v of visits)genreCount[v.genre||'Egyéb']=(genreCount[v.genre||'Egyéb']||0)+1;if(k.startsWith(prefix)){monthVisits.push(...visits);if(d.seconds>0)monthDates.push(k);for(const [n,t] of Object.entries(d.timeBlocks||{}))timeBlocks[n]=(timeBlocks[n]||0)+t}}const completed=Object.values(data.finished).filter(x=>x.date?.startsWith(String(year)+'-')),monthDone=completed.filter(x=>x.date.startsWith(prefix));const freq={};monthVisits.forEach(v=>freq[v.title]=(freq[v.title]||0)+1);const favourite=Object.entries(freq).sort((a,b)=>b[1]-a[1])[0]?.[0]||'Még nincs adat';let best=0,run=0,last=null;for(const k of monthDates.sort()){let t=Date.parse(k);run=last!=null&&t-last===86400000?run+1:1;best=Math.max(best,run);last=t}const favoriteTime=Object.entries(timeBlocks).sort((a,b)=>b[1]-a[1])[0]?.[0]||'Még nincs adat';return {totalPages,totalSeconds,monthly,genreCount,completed:completed.length,completedBooks:completed,monthDone:monthDone.length,monthPages:monthly[month],favourite,streak:streakInfo(),monthBest:best,favoriteTime}}
+// Dates and reading sessions belong to their actual calendar year.
+function statsDate(value){
+ const iso=String(value||'').slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+ const ms=Date.parse(iso);
+ return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===iso?iso:''
+}
+function completedForStatistics(){
+ // Reconcile local reading completions with the shared catalogue by book ID.
+ const aliases=new Map();
+ for(const b of books)if(!b.demo&&b.folderSourceId)aliases.set(String(b.folderSourceId),String(b.id));
+ const byId=new Map();
+ for(const [id,rec] of Object.entries(data.finished||{})){
+  const date=statsDate(rec?.date);
+  if(date)byId.set(aliases.get(id)||id,{...rec,date})
+ }
+ // A dated completion in the library is useful for earlier years as well.
+ // Use the catalogue's date when both sources contain the same completed book.
+ for(const b of books){
+  if(b.demo||b.status!=='read')continue;
+  const date=statsDate(b.readingEnd);
+  if(date)byId.set(String(b.id),{date,title:b.title,genre:b.genre||'Egyéb'})
+ }
+ return [...byId.values()]
+}
+function longestRun(dates){
+ let best=0,run=0,last=null;
+ for(const k of [...new Set(dates)].sort()){
+  const t=Date.parse(k);run=last!=null&&t-last===86400000?run+1:1;
+  best=Math.max(best,run);last=t
+ }
+ return best
+}
+function annualStreak(year,dates){
+ const valid=new Set(dates);let current=0,d=new Date();
+ if(year===d.getFullYear()){
+  if(!valid.has(dayKey(d)))d.setDate(d.getDate()-1);
+  while(d.getFullYear()===year&&valid.has(dayKey(d))){current++;d.setDate(d.getDate()-1)}
+ }
+ return {current,best:longestRun(dates)}
+}
+function yearGoalFor(year){return data.yearGoals?.[year]||35}
+function calcStats(month,year=statsYear){
+ const yearPrefix=year+'-',prefix=yearPrefix+String(month+1).padStart(2,'0');
+ let totalPages=0,totalSeconds=0,monthly=Array(12).fill(0),monthVisits=[],genreCount=Object.create(null),timeBlocks=Object.create(null),monthDates=[],yearDates=[];
+ for(const [k,d] of Object.entries(data.dailyLog||{})){
+  if(!k.startsWith(yearPrefix)||!statsDate(k)||!d)continue;
+  const visits=Object.values(d.visits||{}),seconds=Number(d.seconds)||0;
+  totalPages+=visits.length;totalSeconds+=seconds;monthly[+k.slice(5,7)-1]+=visits.length;
+  for(const v of visits)genreCount[v?.genre||'Egyéb']=(genreCount[v?.genre||'Egyéb']||0)+1;
+  if(seconds>0)yearDates.push(k);
+  if(k.startsWith(prefix)){monthVisits.push(...visits);if(seconds>0)monthDates.push(k);for(const [n,t] of Object.entries(d.timeBlocks||{}))timeBlocks[n]=(timeBlocks[n]||0)+(Number(t)||0)}
+ }
+ const completed=completedForStatistics().filter(x=>x.date.startsWith(yearPrefix)),monthDone=completed.filter(x=>x.date.startsWith(prefix));
+ const freq=Object.create(null);monthVisits.forEach(v=>{const title=v?.title||'Ismeretlen könyv';freq[title]=(freq[title]||0)+1});
+ const favourite=Object.entries(freq).sort((a,b)=>b[1]-a[1])[0]?.[0]||'Még nincs adat';
+ const favoriteTime=Object.entries(timeBlocks).sort((a,b)=>b[1]-a[1])[0]?.[0]||'Még nincs adat';
+ return {totalPages,totalSeconds,monthly,genreCount,completed:completed.length,completedBooks:completed,monthDone:monthDone.length,monthPages:monthly[month],favourite,streak:annualStreak(year,yearDates),monthBest:longestRun(monthDates),favoriteTime}
+}
+
 const TOWER_COLORS=[['#6d8b63','#3c6b4c','#214f3a'],['#b28b66','#a2673e','#784529'],['#8d71b1','#644687','#43315e'],['#b36d75','#8e435b','#642d48'],['#6a9cbb','#336681','#234a63'],['#d7ad66','#ae7c3b','#795629'],['#8fa894','#477c76','#2c554d']];
 function towerHeight(n){return n>0?56*n/(n+10):0}
 function renderBookTower(completed){const host=$('liveBookTower');if(!host)return;host.style.height=towerHeight(completed.length)+'%';host.className='tower-stack'+(completed.length>65?' dense':'');host.setAttribute('aria-label',completed.length+' elolvasott könyv');host.innerHTML=completed.map((b,i)=>{const [light,spine,dark]=TOWER_COLORS[i%TOWER_COLORS.length];return '<span aria-hidden="true" class="tower-book" style="--light:'+light+';--spine:'+spine+';--dark:'+dark+';--book-width:'+(86+(i*11)%15)+'%;--book-offset:'+((i*5)%9-4)*0.6+'%;--book-tilt:'+((i*5)%7-3)*0.28+'deg"></span>'}).join('')}
-function editYearGoal(){show('Éves olvasási kihívás','<input id="yGoal" type="number" min="1" max="1000" value="'+data.yearGoal+'"><button class="chip pink" id="ySave">Mentés</button>');$('ySave').onclick=()=>{const n=+$('yGoal').value;if(n<1||n>1000)return;data.yearGoal=n;ownSave();dismiss();renderStats()}}
-function openStats(from='home'){returnFromStats=from;dismiss();renderPage('stats');renderStats()}
-function renderStats(){let s=calcStats(postMonth),p=Math.round(100*s.completed/data.yearGoal);renderBookTower(s.completedBooks);$('towerGoal').innerHTML='<button id="yearGoalButton">'+YEAR+'-os olvasási kihívás: '+s.completed+' / '+data.yearGoal+' könyv ⭐</button><div class="progress-track"><i style="width:'+Math.min(100,p)+'%"></i></div><small>'+p+'% · '+(p>=100?'Cél teljesítve!':'Még '+Math.max(0,data.yearGoal-s.completed)+' könyv a célig!')+'</small>';$('yearGoalButton').onclick=editYearGoal;$('statNumbers').innerHTML='<div class="statbox"><span>📖</span><div>Elolvasott oldalak</div><b>'+s.totalPages.toLocaleString('hu-HU')+' oldal</b></div><div class="statbox"><span>🔥</span><div>Olvasási sorozat</div><b>'+s.streak.current+' nap</b><small>Legjobb: '+s.streak.best+' nap</small></div><div class="statbox"><span>⌛</span><div>Átlagos tempó</div><b>'+(s.totalSeconds?Math.round(s.totalPages*3600/s.totalSeconds):0)+' oldal / óra</b></div>';const max=Math.max(1,...s.monthly);$('statChart').innerHTML=s.monthly.map((n,i)=>'<button class="month-column" data-month="'+i+'" title="'+MONTHS[i]+': '+n+' oldal"><b>'+n+'</b><i style="height:'+Math.max(1,n/max*75)+'%"></i><span>'+['Jan','Feb','Már','Ápr','Máj','Jún','Júl','Aug','Sze','Okt','Nov','Dec'][i]+'</span></button>').join('');$('statChart').querySelectorAll('[data-month]').forEach(x=>x.onclick=()=>openPostcard(+x.dataset.month));const sum=Object.values(s.genreCount).reduce((a,b)=>a+b,0);$('statGenres').innerHTML=sum?Object.entries(s.genreCount).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,n])=>'<span class="genre-label">'+esc(k)+': '+Math.round(n/sum*100)+'%</span>').join(''):'<span style="font-size:12px">Még nincs valódi olvasási adat.</span>'}
-$('statsClose').onclick=()=>{renderPage(returnFromStats);if(returnFromStats==='overview')renderOverview()};$('openPostcard').onclick=()=>openPostcard(postMonth);
+function renderYearPicker(){
+ const maxSaved=Math.max(FIRST_STATS_YEAR,...Object.keys(data.yearGoals||{}).map(Number).filter(Number.isSafeInteger));
+ const last=Math.min(9999,Math.max(currentStatsYear()+1,statsYear+1,maxSaved));
+ $('statsYear').innerHTML=Array.from({length:last-FIRST_STATS_YEAR+1},(_,i)=>'<option value="'+(FIRST_STATS_YEAR+i)+'">'+(FIRST_STATS_YEAR+i)+'</option>').join('');
+ $('statsYear').value=String(statsYear);$('statsPrevYear').disabled=statsYear<=FIRST_STATS_YEAR;$('statsNextYear').disabled=statsYear>=9999
+}
+function setStatsYear(value){
+ const year=Number(value);
+ if(!Number.isSafeInteger(year)||year<FIRST_STATS_YEAR||year>9999)return;
+ statsYear=year;renderStats()
+}
+$('statsPrevYear').onclick=()=>setStatsYear(statsYear-1);
+$('statsNextYear').onclick=()=>setStatsYear(statsYear+1);
+$('statsYear').onchange=e=>setStatsYear(e.target.value);
+function editYearGoal(){
+ const year=statsYear;
+ show(year+'. évi olvasási kihívás','<label for="yGoal">Hány könyvet szeretnél elolvasni '+year+'-ben?</label><input id="yGoal" type="number" min="1" max="1000" step="1" value="'+yearGoalFor(year)+'"><button class="chip pink" id="ySave" type="button">💾 Mentés</button><div class="note" role="status" id="yGoalMessage"></div>');
+ $('ySave').onclick=()=>{
+  const n=+$('yGoal').value;
+  if(!Number.isInteger(n)||n<1||n>1000){$('yGoalMessage').textContent='Adj meg 1 és 1000 közötti egész számot.';return}
+  const previous=data.yearGoals;data.yearGoals={...(previous||{}),[year]:n};
+  if(!ownSave()){data.yearGoals=previous;$('yGoalMessage').textContent='Nem sikerült elmenteni az éves célt.';return}
+  dismiss();renderStats()
+ }
+}
+function openStats(from='home',keepYear=false){
+ returnFromStats=from;if(!keepYear)statsYear=currentStatsYear();dismiss();renderPage('stats');renderStats()
+}
+function renderStats(){
+ renderYearPicker();
+ const s=calcStats(postMonth,statsYear),goal=yearGoalFor(statsYear),p=Math.round(100*s.completed/goal),isThisYear=statsYear===currentStatsYear();
+ renderBookTower(s.completedBooks);
+ $('towerGoal').innerHTML='<button id="yearGoalButton">'+statsYear+'. évi olvasási kihívás: '+s.completed+' / '+goal+' könyv ⭐</button><div class="progress-track"><i style="width:'+Math.min(100,p)+'%"></i></div><small>'+p+'% · '+(p>=100?'Cél teljesítve!':'Még '+Math.max(0,goal-s.completed)+' könyv a célig!')+'</small>';
+ $('yearGoalButton').onclick=editYearGoal;
+ const streak=isThisYear?'<div>Olvasási sorozat</div><b>'+s.streak.current+' nap</b><small>Legjobb: '+s.streak.best+' nap</small>':'<div>Leghosszabb sorozat</div><b>'+s.streak.best+' nap</b>';
+ $('statNumbers').innerHTML='<div class="statbox"><span>📖</span><div>Elolvasott oldalak</div><b>'+s.totalPages.toLocaleString('hu-HU')+' oldal</b></div><div class="statbox"><span>🔥</span>'+streak+'</div><div class="statbox"><span>⌛</span><div>Átlagos tempó</div><b>'+(s.totalSeconds?Math.round(s.totalPages*3600/s.totalSeconds):0)+' oldal / óra</b></div>';
+ const max=Math.max(1,...s.monthly);
+ $('statChart').innerHTML=s.monthly.map((n,i)=>'<button class="month-column" data-month="'+i+'" title="'+statsYear+'. '+MONTHS[i]+': '+n+' oldal"><b>'+n+'</b><i style="height:'+Math.max(1,n/max*75)+'%"></i><span>'+['Jan','Feb','Már','Ápr','Máj','Jún','Júl','Aug','Sze','Okt','Nov','Dec'][i]+'</span></button>').join('');
+ $('statChart').querySelectorAll('[data-month]').forEach(x=>x.onclick=()=>openPostcard(+x.dataset.month,'stats',statsYear));
+ const sum=Object.values(s.genreCount).reduce((a,b)=>a+b,0);
+ $('statGenres').innerHTML=sum?Object.entries(s.genreCount).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,n])=>'<span class="genre-label">'+esc(k)+': '+Math.round(n/sum*100)+'%</span>').join(''):'<span style="font-size:12px">Ebben az évben még nincs rögzített olvasási adat.</span>'
+}
+$('statsClose').onclick=()=>{renderPage(returnFromStats);if(returnFromStats==='overview')renderOverview()};$('openPostcard').onclick=()=>openPostcard(postMonth,'stats',statsYear);
 const menuFns=[['🏠 Főoldal',showHomeShelf],['📚 Könyveim',()=>showBooksGrid()],['🔎 Keresés',search],['📖 Olvasó',()=>{if(selected)openBookOverview(selected.id);else renderPage('home')}],['📚 Sorozatok',series],['⭐ Kívánságlista',()=>bookList('Kívánságlista',books.filter(b=>b.status==='wishlist'))],['📊 Statisztika',()=>{}],['⚙ Beállítások',()=>openSettings()]];
 menuFns.forEach(([n,f],i)=>{let b=document.createElement('button');b.textContent=n;if(i===6)b.className='active';b.onclick=f;$('statsMenu').append(b)});
-function monthData(i){const s=calcStats(i);return [['📚','Elolvasott könyvek',s.monthDone+' könyv'],['📖','Elolvasott oldalak',s.monthPages+' oldal'],['💗','Hónap kedvence',s.favourite],['🔥','Leghosszabb sorozat',s.monthBest+' nap'],['🌙','Kedvenc napszak',s.favoriteTime]]}
-function openPostcard(i,from=currentView==='postcard'?postcardReturn:currentView==='home'?'home':'stats'){postcardReturn=from;postMonth=i;dismiss();renderPage('postcard');if($('postCaption'))$('postCaption').textContent=MONTHS[i]+'i kuckózás veled 🐾';$('postTitle').textContent='✨ '+MONTHS[i]+'i olvasási képeslap ✨';$('postMonth').innerHTML=MONTHS.map((m,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+m+'</option>').join('');$('postRows').innerHTML=monthData(i).map(([icon,label,value])=>'<div class="post-row"><span>'+icon+'</span><div>'+label+'<b>'+esc(value)+'</b></div></div>').join('');$('postStatus').textContent=''}
-$('postMonth').onchange=e=>openPostcard(+e.target.value);$('postClose').onclick=()=>{if(postcardReturn==='home')renderPage('home');else openStats(returnFromStats)};
-async function postcardBlob(){const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=900;const c=canvas.getContext('2d');c.fillStyle='#f7eccc';c.fillRect(0,0,1400,900);c.strokeStyle='#a77b46';c.lineWidth=16;c.strokeRect(12,12,1376,876);c.strokeStyle='#417e59';c.lineWidth=8;c.strokeRect(28,28,1344,844);c.fillStyle='#397e59';c.fillRect(60,55,1280,85);c.fillStyle='#fff4c2';c.font='bold 39px Georgia';c.textAlign='center';c.fillText(MONTHS[postMonth]+'i olvasási képeslap',700,109);const image=new Image();image.src=art.postcard.src;await image.decode();c.drawImage(image,346,239,400,458,68,185,550,630);c.textAlign='left';c.fillStyle='#5e4028';c.font='italic 38px Georgia';c.fillText('Kedves Olvasó!',680,220);c.font='italic 31px Georgia';c.fillText('Íme a havi mérleged:',680,261);let y=295;for(const [ic,label,value] of monthData(postMonth)){c.fillStyle='#efe1bd';c.fillRect(670,y,655,88);c.strokeStyle='#cfb58d';c.lineWidth=2;c.strokeRect(670,y,655,88);c.fillStyle='#493721';c.font='23px Arial';c.fillText(ic+' '+label+':',689,y+29);c.font='bold 28px Arial';c.fillText(value,689,y+62,615);y+=100}return new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('Nem sikerült elkészíteni a képet.')),'image/png'))}
-async function downloadPost(share){try{const blob=await postcardBlob(),name='olvasasi_kepeslap_'+YEAR+'_'+String(postMonth+1).padStart(2,'0')+'.png',file=new File([blob],name,{type:'image/png'});if(share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Olvasási képeslap'});return}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);$('postStatus').textContent=share?'A megosztás nem támogatott; a kép mentését elindítottam.':'A kép letöltését elindítottam.'}catch(e){if(e.name!=='AbortError')$('postStatus').textContent=e.message}}
+function monthData(i,year=postYear){const s=calcStats(i,year);return [['📚','Elolvasott könyvek',s.monthDone+' könyv'],['📖','Elolvasott oldalak',s.monthPages+' oldal'],['💗','Hónap kedvence',s.favourite],['🔥','Leghosszabb sorozat',s.monthBest+' nap'],['🌙','Kedvenc napszak',s.favoriteTime]]}
+function openPostcard(i,from=currentView==='postcard'?postcardReturn:currentView==='home'?'home':'stats',year=currentView==='postcard'?postYear:from==='stats'?statsYear:currentStatsYear()){postcardReturn=from;postMonth=i;postYear=year;dismiss();renderPage('postcard');if($('postCaption'))$('postCaption').textContent=MONTHS[i]+'i kuckózás veled 🐾';$('postTitle').textContent='✨ '+postYear+'. '+MONTHS[i]+'i olvasási képeslap ✨';$('postMonth').innerHTML=MONTHS.map((m,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+m+'</option>').join('');$('postRows').innerHTML=monthData(i).map(([icon,label,value])=>'<div class="post-row"><span>'+icon+'</span><div>'+label+'<b>'+esc(value)+'</b></div></div>').join('');$('postStatus').textContent=''}
+$('postMonth').onchange=e=>openPostcard(+e.target.value);$('postClose').onclick=()=>{if(postcardReturn==='home')renderPage('home');else openStats(returnFromStats,true)};
+async function postcardBlob(){const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=900;const c=canvas.getContext('2d');c.fillStyle='#f7eccc';c.fillRect(0,0,1400,900);c.strokeStyle='#a77b46';c.lineWidth=16;c.strokeRect(12,12,1376,876);c.strokeStyle='#417e59';c.lineWidth=8;c.strokeRect(28,28,1344,844);c.fillStyle='#397e59';c.fillRect(60,55,1280,85);c.fillStyle='#fff4c2';c.font='bold 39px Georgia';c.textAlign='center';c.fillText(postYear+'. '+MONTHS[postMonth]+'i olvasási képeslap',700,109);const image=new Image();image.src=art.postcard.src;await image.decode();c.drawImage(image,346,239,400,458,68,185,550,630);c.textAlign='left';c.fillStyle='#5e4028';c.font='italic 38px Georgia';c.fillText('Kedves Olvasó!',680,220);c.font='italic 31px Georgia';c.fillText('Íme a havi mérleged:',680,261);let y=295;for(const [ic,label,value] of monthData(postMonth)){c.fillStyle='#efe1bd';c.fillRect(670,y,655,88);c.strokeStyle='#cfb58d';c.lineWidth=2;c.strokeRect(670,y,655,88);c.fillStyle='#493721';c.font='23px Arial';c.fillText(ic+' '+label+':',689,y+29);c.font='bold 28px Arial';c.fillText(value,689,y+62,615);y+=100}return new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('Nem sikerült elkészíteni a képet.')),'image/png'))}
+async function downloadPost(share){try{const blob=await postcardBlob(),name='olvasasi_kepeslap_'+postYear+'_'+String(postMonth+1).padStart(2,'0')+'.png',file=new File([blob],name,{type:'image/png'});if(share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Olvasási képeslap'});return}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);$('postStatus').textContent=share?'A megosztás nem támogatott; a kép mentését elindítottam.':'A kép letöltését elindítottam.'}catch(e){if(e.name!=='AbortError')$('postStatus').textContent=e.message}}
 $('postSave').onclick=()=>downloadPost(false);$('postShare').onclick=()=>downloadPost(true);
 const BACKUP_CATALOG_ID='__konyvespolcom_restored_catalog_v1__';
 const BACKUP_KIND='az-en-konyvespolcom-backup';
@@ -1237,11 +1360,11 @@ function backupObject(v){return v&&typeof v==='object'&&!Array.isArray(v)}
 function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prototype','constructor'].includes(k)?undefined:x);if(!backupObject(v)||v.kind!==BACKUP_KIND||v.version!==1||!backupObject(v.state)||!Array.isArray(v.books)||!Array.isArray(v.metadata)||!Array.isArray(v.files))throw Error('Ez nem Az én könyvespolcom megfelelő JSON-mentése.');const ids=new Set();
  for(const b of v.books){if(!backupObject(b)||typeof b.id!=='string'||!b.id||b.id===BACKUP_CATALOG_ID||typeof b.title!=='string'||!b.title.trim()||ids.has(b.id))throw Error('Hibás vagy ismétlődő könyvadat a mentésben.');ids.add(b.id)}
  for(const m of v.metadata)if(!backupObject(m)||typeof m.title!=='string'||!m.title.trim()||typeof m.key!=='string'||m.key!==detailKey(m.title,m.author))throw Error('Hibás Calibre-metaadat a mentésben.');
- const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
+ const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats','yearGoals'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
  const fileIds=new Set();let bytes=0;for(const f of v.files){if(!backupObject(f)||!ids.has(f.id)||fileIds.has(f.id)||!['epub','pdf'].includes(f.format)||typeof f.name!=='string'||!f.name.toLowerCase().endsWith('.'+f.format)||typeof f.base64!=='string'||(f.base64.length%4!==0||/[^A-Za-z0-9+/=]/.test(f.base64)||/=/.test(f.base64.slice(0,-2))||!/^[A-Za-z0-9+/]*={0,2}$/.test(f.base64.slice(-4))))throw Error('Hibás EPUB/PDF fájl a mentésben.');fileIds.add(f.id);bytes+=f.base64.length*0.75;if(bytes>BACKUP_FILE_LIMIT+3*v.files.length)throw Error('A mentésben túl sok könyvfájl van.')}
  return v
 }
-function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},bookFormats:v.bookFormats||{},entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,dailyGoal:Number(v.dailyGoal)||30}}
+function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},bookFormats:v.bookFormats||{},entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,yearGoals:normalizeYearGoals(v),dailyGoal:Number(v.dailyGoal)||30}}
 async function fileBase64(file){const bytes=new Uint8Array(await file.arrayBuffer());let result='';for(let i=0;i<bytes.length;i+=24576)result+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));return result}
 function backupFileDecode(f){const pieces=[];for(let i=0;i<f.base64.length;i+=32768){const raw=atob(f.base64.slice(i,i+32768)),bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);pieces.push(bytes)}return new File(pieces,f.name,{type:f.format==='pdf'?'application/pdf':'application/epub+zip',lastModified:Number(f.lastModified)||Date.now()})}
 function downloadBackupBlob(blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='az_en_konyvespolcom_mentes_'+dayKey()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
