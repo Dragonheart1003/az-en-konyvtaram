@@ -193,6 +193,28 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
 .suggest-entry p{font-size:12px;line-height:1.35;margin:5px 0;color:#514133}
 .suggest-entry button{width:100%;font-size:11px}
 @media(min-width:850px){.reader-notebook-tabs{grid-template-columns:repeat(4,minmax(120px,185px));justify-content:center}.reader-notebook-tabs button{font-size:14px}}
+
+/* Asztali, fekvő nézet: a teljes főoldal elfér a böngésző látható területén. */
+@media(min-width:850px) and (orientation:landscape){
+ #home.page{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+ #homeTop,#home>.native-bottom{flex:0 0 auto}
+ #desktopArt{
+  display:flex;flex:1 1 0;min-height:0;min-width:0;width:100%;
+  align-items:center;justify-content:center;gap:10px;padding:8px;
+  overflow:hidden;container-type:size;
+ }
+ #deskShelf,#deskGirl{height:auto;max-height:100%;min-height:0;flex:0 0 auto;align-self:center}
+ #deskShelf{
+  aspect-ratio:669/570;
+  width:min(calc((100% - 10px)*.4682),calc((100vh - 180px)*1.173684));
+  width:min(calc((100% - 10px)*.4682),calc(100cqh*1.173684));
+ }
+ #deskGirl{
+  aspect-ratio:1448/1086;
+  width:min(calc((100% - 10px)*.5318),calc((100vh - 180px)*1.333333));
+  width:min(calc((100% - 10px)*.5318),calc(100cqh*1.333333));
+ }
+}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
