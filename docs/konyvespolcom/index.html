@@ -379,7 +379,7 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
   <div class="detail-basics"><h1 id="detailTitle"></h1><p id="detailAuthor" class="detail-author"></p>
    <div id="detailFields" class="detail-fields"></div>
    <button id="detailContinue" class="pink-btn">📖 Olvasás és jegyzetfüzet ▶</button>
-   <div class="detail-actions"><button id="detailFav" class="cream-btn">♡ Kedvenc</button><button id="detailFile" class="cream-btn">📂 EPUB / PDF</button></div>
+   <div class="detail-actions"><button id="detailFav" class="cream-btn">♡ Kedvenc</button><button id="detailFile" class="cream-btn">📂 EPUB / PDF</button><button id="detailFormatEdit" class="cream-btn">✏ Formátum</button></div>
   </div>
  </section>
  <div class="detail-lower"><section class="panel-book detail-description"><h2>Fülszöveg</h2><p id="detailDescription"></p><div class="detail-actions"><button id="detailMetaImport" class="green-btn">📥 Calibre-adatok beolvasása</button><button id="detailEdit" class="cream-btn">✏ Szerkesztés</button></div><p id="detailStatus" class="detail-status" role="status"></p></section><div class="piece detail-companion" id="detailCompanion"></div></div>
@@ -535,7 +535,7 @@ function bookPageCount(value){const x=String(value??'').trim().replace(/\s+(?:ol
 function categoryKey(value){return String(value??'').trim().normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('hu').replace(/[\s_\-\u2010-\u2015]+/g,' ').trim()}
 function tagList(value,split=true){if(Array.isArray(value))return value.flatMap(x=>tagList(x,false));if(typeof value!=='string')return [];return (split?value.split(/[,;]/):[value]).map(x=>x.trim()).filter(x=>x&&x.length<=200)}
 function uniqueTags(values){const found=new Map();for(const tag of values.flatMap(x=>tagList(x,false))){const key=categoryKey(tag);if(key&&!found.has(key))found.set(key,tag)}return [...found.values()]}
-function normalizeBook(b,i){const title=String(b.title||b.name||'').trim();if(!title)return null;const tag=uniqueTags([...tagList(b.tags),...tagList(b.categories),...tagList(b.category)]);const genre=String(b.genre||tag[0]||'Egyéb');const rawCover=[b.cover,b.coverUrl,b.coverURL,b.coverData,b.coverImage,b.thumbnail,b.image].find(v=>safeCover(v));return {id:'lib:'+String(b.id??i),title,author:String(b.author||''),isbn:bookISBN(b.isbn),originalTitle:String(b.originalTitle||''),genre,series:String(b.series||'').trim(),vol:String(b.vol??b.seriesIndex??b.series_index??b.seriesVolume??b.volume??'').trim(),tags:tag,cover:safeCover(rawCover),pages:bookPageCount(b.pages)||bookPageCount(b.pageCount)||bookPageCount(b.page_count)||bookPageCount(b.numPages),description:cleanDescription(b.description||b.comments||b.summary||b.desc||b.blurb||b.synopsis||''),status:String(b.status||''),readingStart:b.readingStart||'',addedAt:b.addedAt||b.addedDate||b.createdAt||b.createdDate||'',demo:false}}
+function normalizeBook(b,i){const title=String(b.title||b.name||'').trim();if(!title)return null;const tag=uniqueTags([...tagList(b.tags),...tagList(b.categories),...tagList(b.category)]);const genre=String(b.genre||tag[0]||'Egyéb');const rawCover=[b.cover,b.coverUrl,b.coverURL,b.coverData,b.coverImage,b.thumbnail,b.image].find(v=>safeCover(v));return {id:'lib:'+String(b.id??i),title,author:String(b.author||''),isbn:bookISBN(b.isbn),originalTitle:String(b.originalTitle||''),libraryFormat:normalizeOwnershipFormat(b.libraryFormat||b.format),genre,series:String(b.series||'').trim(),vol:String(b.vol??b.seriesIndex??b.series_index??b.seriesVolume??b.volume??'').trim(),tags:tag,cover:safeCover(rawCover),pages:bookPageCount(b.pages)||bookPageCount(b.pageCount)||bookPageCount(b.page_count)||bookPageCount(b.numPages),description:cleanDescription(b.description||b.comments||b.summary||b.desc||b.blurb||b.synopsis||''),status:String(b.status||''),readingStart:b.readingStart||'',addedAt:b.addedAt||b.addedDate||b.createdAt||b.createdDate||'',demo:false}}
 function setKonyvespolcBooks(value){const raw=Array.isArray(value)?value:Array.isArray(value?.books)?value.books:null;if(!raw)throw Error('Nem található könyvlista a fájlban.');books=raw.filter(b=>b&&typeof b==='object').map(normalizeBook).filter(Boolean);libraryLoaded=true;selected=books[0]||null;renderShelfSlots();return books.length}
 function isBookRead(b){return !!b&&(b.linkedLibraryId!=null?b.status==='read':!!(data.finished?.[b.id]||data.finishedDemo?.[b.id]||(b.status==="read"&&!data.unfinished?.[b.id])))}
 function shelfSelection(){let available=books.filter(b=>b.status!=='wishlist');const uploaded=b=>{const t=Date.parse(b.addedAt||'');return Number.isFinite(t)?t:-Infinity};available=available.slice().sort((a,b)=>uploaded(b)-uploaded(a));const newest=available.slice(0,3);while(newest.length<3)newest.push(null);const reading=available.find(b=>b.id===data.currentReadingId)||available.filter(b=>b.status==='reading'&&!isBookRead(b)).sort((a,b)=>(Date.parse(b.readingStart)||0)-(Date.parse(a.readingStart)||0))[0]||null;return [null,null,reading,...newest]}
@@ -587,13 +587,62 @@ function writeLinkedStatus(b,mode,rating){
   linkedRows=raw;return true;
  }catch(e){statusText('A Könyvtár frissítése nem sikerült. Az olvasási adatok a Könyvespolcon maradnak.');return false}
 }
+// A beszerzési formátum és az olvasófájl típusa két külön adat.
+function normalizeOwnershipFormat(value){
+ const v=String(value||'').trim().toLocaleLowerCase('hu');
+ if(['print','nyomtatott','papír','papir'].includes(v))return 'print';
+ if(['ebook','e-book','epub','pdf','elektronikus'].includes(v))return 'ebook';
+ return ''
+}
+function bookOwnershipFormat(b){
+ if(!b)return '';
+ const local=normalizeOwnershipFormat(data.bookFormats?.[b.id]);
+ const stored=normalizeOwnershipFormat(b.libraryFormat);
+ if(b.linkedLibraryId!=null&&stored)return stored;
+ return local||stored||normalizeOwnershipFormat(b.format)||(b.file?'ebook':'')
+}
+function ownershipLabel(format){return format==='print'?'Nyomtatott':format==='ebook'?'E-book':'Nincs megadva'}
+function setBookOwnershipFormat(b,format){
+ if(!b||!['ebook','print'].includes(format))return {ok:false,message:'Válassz formátumot.'};
+ if(b.linkedLibraryId!=null){
+  if(!linkedSite)return {ok:false,message:'A Könyvtár most nem érhető el.'};
+  try{
+   const raw=JSON.parse(localStorage.getItem('myLibraryBooks'));
+   if(!Array.isArray(raw))return {ok:false,message:'A Könyvtár adatai nem érhetők el.'};
+   const target=raw.find(x=>x&&String(x.id)===String(b.linkedLibraryId));
+   if(!target)return {ok:false,message:'Ez a könyv már nem található a Könyvtárban.'};
+   // Csak az adott könyv formátuma változik, az olvasófájlhoz és a többi adathoz nem nyúlunk.
+   target.format=format;
+   localStorage.setItem('myLibraryBooks',JSON.stringify(raw));
+   linkedRows=raw;b.libraryFormat=format;
+   const canonical=books.find(x=>x.id===b.id);if(canonical)canonical.libraryFormat=format;
+   if(selected?.id===b.id)selected.libraryFormat=format;
+   return {ok:true,message:'A formátum a Könyvtárban és a Könyvespolcban is frissült.'}
+  }catch(e){return {ok:false,message:'Nem sikerült menteni a Könyvtárba. A korábbi beállítás megmaradt.'}}
+ }
+ const prev=data.bookFormats;data.bookFormats={...(prev||{}),[String(b.id)]:format};
+ if(!ownSave()){data.bookFormats=prev;return {ok:false,message:'Nem sikerült menteni. A korábbi beállítás megmaradt.'}}
+ return {ok:true,message:'A formátum mentve a Könyvespolcon.'}
+}
+function editBookOwnershipFormat(){
+ if(!selected)return;
+ const b=selected,current=bookOwnershipFormat(b);
+ show('Formátum szerkesztése','<p><b>'+esc(b.title)+'</b></p><label for="ownershipFormatSelect">A könyv formátuma</label><select id="ownershipFormatSelect"><option value="" '+(!current?'selected':'')+' disabled>Válassz formátumot</option><option value="ebook" '+(current==='ebook'?'selected':'')+'>📱 E-book (EPUB / PDF)</option><option value="print" '+(current==='print'?'selected':'')+'>📖 Nyomtatott könyv</option></select><p class="note">'+(b.linkedLibraryId!=null?'A Könyvtárban is frissül.':'A Könyvespolcon lesz elmentve.')+' A csatolt olvasófájl nem változik.</p><button id="saveOwnershipFormat" class="chip pink">💾 Mentés</button><div id="ownershipFormatMessage" class="note" role="status"></div>');
+ $('saveOwnershipFormat').onclick=()=>{
+  const result=setBookOwnershipFormat(b,$('ownershipFormatSelect').value);
+  if(!result.ok){$('ownershipFormatMessage').textContent=result.message;return}
+  dismiss();if(currentView==='bookdetail'&&selected?.id===b.id){renderBookDetail();$('detailStatus').textContent=result.message}
+ }
+}
+
 function offerLinkedRating(b){
  show('Értékeld a könyvet!','<p>'+esc(b.title)+'</p><p class="note">Az értékelés a Könyvtáradba kerül.</p>'+[1,2,3,4,5].map(n=>'<button class="chip" data-linked-rating="'+n+'">'+('⭐'.repeat(n))+' ('+n+')</button>').join('')+'<button class="chip pink" id="skipLinkedRating">Most nem</button>');
  $('body').querySelectorAll('[data-linked-rating]').forEach(x=>x.onclick=()=>{if(writeLinkedStatus(b,'rating',Number(x.dataset.linkedRating)))dismiss()});
  $('skipLinkedRating').onclick=dismiss;
 }
-let data={favs:[],history:{},font:18,theme:'sepia',customCategories:[],categoryAssignments:{}};
+let data={favs:[],history:{},font:18,theme:'sepia',customCategories:[],categoryAssignments:{},bookFormats:{}};
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.favs)&&d.history)data={...data,...d}}catch(e){}
+if(!data.bookFormats||typeof data.bookFormats!=='object'||Array.isArray(data.bookFormats))data.bookFormats={};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 let selected=books[0],chapter=0;
@@ -762,7 +811,7 @@ function renderBookDetail(){if(!selected)return;const b=selected,m=detailsOf(b),
  $('detailTitle').textContent=b.title;$('detailAuthor').textContent=b.author||'Ismeretlen szerző';
  let fields=[];if(m.pages)fields.push(['Oldalszám',m.pages+' oldal']);else if(doc?.kind==='pdf')fields.push(['Oldalszám',doc.count+' oldal']);else if(doc?.kind==='epub')fields.push(['Olvasóban',doc.count+' olvasóoldal'],['Kiadás oldalszáma','Nincs megadva']);else fields.push(['Oldalszám','Nincs megadva']);
  if(b.series)fields.push(['Sorozat',b.series+(b.vol?' – '+b.vol+'. kötet':'')]);
- const labels=categoryLabelsForBook(b);if(labels.length)fields.push(['Kategóriák',labels.join(', ')]);if(b.format)fields.push(['Formátum',String(b.format).toUpperCase()]);
+ const labels=categoryLabelsForBook(b);if(labels.length)fields.push(['Kategóriák',labels.join(', ')]);fields.push(['Formátum',ownershipLabel(bookOwnershipFormat(b))]);if(['epub','pdf'].includes(b.format))fields.push(['Olvasófájl',String(b.format).toUpperCase()+(b.file?'':' (nincs csatlakoztatva)')]);
  $('detailFields').innerHTML=fields.map(([label,value])=>'<div class="detail-field"><b>'+esc(label)+':</b> '+esc(value)+'</div>').join('');
  $('detailDescription').textContent=m.description||'Ehhez a könyvhöz még nincs fülszöveg. A Calibre-adatokból betöltheted, vagy saját leírást írhatsz.';
  $('detailFav').textContent=(data.favs.includes(b.id)?'♥':'♡')+' Kedvenc';$('detailFile').textContent=b.file?'📂 Másik fájl':b.folderBacked?'📁 Könyvmappa megnyitása':'📂 EPUB / PDF csatolása';
@@ -796,7 +845,7 @@ $('calibreMetaFile').onchange=async e=>{const files=[...e.target.files];e.target
  const progress=n=>{const msg=n+' metaadatfájl feldolgozva…';if(detail&&currentView==='bookdetail')$('detailStatus').textContent=msg;else if($('calibreMetaProgress'))$('calibreMetaProgress').textContent=msg};
  try{const rows=await parseCalibreFiles(files,progress);if(!rows.length)throw Error('Nem találtam fülszöveget, oldalszámot, kategóriacímkét vagy egyező borítót a Calibre-adatokban.');const mergedByKey=new Map();for(const r of rows){const old=mergedByKey.get(r.key)||{};mergedByKey.set(r.key,{...old,...r,description:r.description||old.description||'',pages:r.pages||old.pages||0,cover:r.cover||old.cover||'',tags:uniqueTags([...tagList(old.tags),...tagList(r.tags)])})}const unique=[...mergedByKey.values()],saved=await saveDetailRecords(unique),added=categoryNames().filter(n=>!beforeCategories.has(categoryKey(n))).length,matched=books.filter(b=>!b.demo&&mergedByKey.has(matchedDetail(b)?.key)).length,msg=unique.length+' könyv metaadata beolvasva. '+added+' új kategória. '+matched+' meglévő könyvhöz találtam egyezést.'+(saved?'':' A tartós mentés nem sikerült; most megjeleníthetők az adatok.');if(detail&&currentView==='bookdetail'){renderBookDetail();$('detailStatus').textContent=msg+(matchedDetail(selected)?'':' A megnyitott könyv címéhez és írójához nincs egyező adat.')}else statusText(msg)}catch(err){if(detail&&currentView==='bookdetail')$('detailStatus').textContent='A beolvasás nem sikerült: '+err.message;else statusText('A beolvasás nem sikerült: '+err.message)}
 };
-$('detailClose').onclick=()=>renderPage('home');$('detailContinue').onclick=()=>{if(selected)openBookOverview(selected.id)};$('detailFav').onclick=()=>{if(selected){toggleFav(selected.id);renderBookDetail()}};$('detailFile').onclick=chooseBookFormat;$('detailMetaImport').onclick=chooseCalibreMetadata;$('detailEdit').onclick=editDetail;$('overviewDetail').onclick=()=>{if(selected)openBookDetail(selected.id)};
+$('detailClose').onclick=()=>renderPage('home');$('detailContinue').onclick=()=>{if(selected)openBookOverview(selected.id)};$('detailFav').onclick=()=>{if(selected){toggleFav(selected.id);renderBookDetail()}};$('detailFile').onclick=chooseBookFormat;$('detailFormatEdit').onclick=editBookOwnershipFormat;$('detailMetaImport').onclick=chooseCalibreMetadata;$('detailEdit').onclick=editDetail;$('overviewDetail').onclick=()=>{if(selected)openBookDetail(selected.id)};
 
 const ownSave=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){return false}};
 function statusText(message){show('Könyvespolc','<p>'+esc(message)+'</p>')}
@@ -954,7 +1003,7 @@ function mergeCatalog(){
   if(p>=0){
    const b=real[p];moveIdentity(f.id,b.id);
    const fromFolder=!!f.folderBacked,hasFile=!!f.file;
-   const update={...b,format:f.format||b.format,isbn:b.isbn||f.isbn||'',cover:safeCover(f.cover)||safeCover(b.cover)||'',pages:b.pages||f.pages,description:b.description||f.description,series:b.series||f.series,vol:b.vol||f.vol,tags:uniqueTags([...tagList(b.tags),...tagList(f.tags)]),addedAt:f.addedAt||b.addedAt};
+   const update={...b,format:f.format||b.format,libraryFormat:b.libraryFormat||f.libraryFormat||'',isbn:b.isbn||f.isbn||'',cover:safeCover(f.cover)||safeCover(b.cover)||'',pages:b.pages||f.pages,description:b.description||f.description,series:b.series||f.series,vol:b.vol||f.vol,tags:uniqueTags([...tagList(b.tags),...tagList(f.tags)]),addedAt:f.addedAt||b.addedAt};
    if(fromFolder){update.folderBacked=true;update.folderSourceId=f.id;assignedFolder.add(p)}
    if(hasFile){update.file=f.file;update.folderFile=fromFolder}
    real[p]=update;idx.add(update,p)
@@ -965,7 +1014,7 @@ function mergeCatalog(){
 }
 function copyReaderIdentity(from,to){
  let changed=false;
- for(const key of ['history','marks','positions','unfinished']){if(data[key]?.[from]!=null&&data[key][to]==null){data[key][to]=data[key][from];changed=true}}
+ for(const key of ['history','marks','positions','unfinished','bookFormats']){if(data[key]?.[from]!=null&&data[key][to]==null){data[key][to]=data[key][from];changed=true}}
  if(data.finished?.[from]){if(!data.finished[to])data.finished[to]=data.finished[from];delete data.finished[from];changed=true}
  for(const day of Object.values(data.dailyLog||{})){for(const [key,visit] of Object.entries(day.visits||{})){if(visit.book===from){const newKey=to+key.slice(from.length);if(!day.visits[newKey])day.visits[newKey]={...visit,book:to};delete day.visits[key];changed=true}}}
  if(data.entries?.[from]?.length){const list=data.entries[to]||[],ids=new Set(list.map(x=>x.id));const extra=data.entries[from].filter(x=>!ids.has(x.id));if(extra.length){data.entries[to]=[...list,...extra];changed=true}}
@@ -979,7 +1028,7 @@ window.setKonyvespolcBooks=importMetadata;
 function getReaderDB(){return new Promise((ok,no)=>{if(!window.indexedDB){no(Error('A böngésző nem engedi a helyi könyvtár tárolását.'));return}const req=indexedDB.open('konyvespolcom_db_v1',1);req.onupgradeneeded=e=>{const db=e.target.result;if(!db.objectStoreNames.contains('books'))db.createObjectStore('books',{keyPath:'id'});if(!db.objectStoreNames.contains('notes'))db.createObjectStore('notes',{keyPath:'id'})};req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)})}
 function dbAll(store){return new Promise((ok,no)=>{let r=readerDB.transaction(store,'readonly').objectStore(store).getAll();r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})}
 function dbPut(b){return new Promise((ok,no)=>{let t=readerDB.transaction('books','readwrite');t.objectStore('books').put(b);t.oncomplete=ok;t.onerror=()=>no(t.error)})}
-function fileBook(b){return {id:String(b.id),title:b.title||b.file?.name||'Könyv',author:b.author||'',cover:safeCover(b.cover),format:b.format||'epub',genre:b.genre||'Egyéb',pages:bookPageCount(b.pages),description:cleanDescription(b.description||b.comments||''),series:String(b.series||'').trim(),vol:String(b.vol??'').trim(),tags:uniqueTags([...tagList(b.tags),...tagList(b.categories)]),status:b.status||'unread',addedAt:new Date(b.added||Date.now()).toISOString(),file:b.file,demo:false}}
+function fileBook(b){return {id:String(b.id),title:b.title||b.file?.name||'Könyv',author:b.author||'',cover:safeCover(b.cover),format:b.format||'epub',libraryFormat:normalizeOwnershipFormat(b.libraryFormat),genre:b.genre||'Egyéb',pages:bookPageCount(b.pages),description:cleanDescription(b.description||b.comments||''),series:String(b.series||'').trim(),vol:String(b.vol??'').trim(),tags:uniqueTags([...tagList(b.tags),...tagList(b.categories)]),status:b.status||'unread',addedAt:new Date(b.added||Date.now()).toISOString(),file:b.file,demo:false}}
 function persistentCover(v){return typeof v==='string'&&!v.startsWith('blob:')?safeCover(v):''}
 function folderPathFromFile(f){const parts=String(f.webkitRelativePath||f.name).split('/').filter(Boolean);return parts.length>1?parts.slice(1).join('/'):parts[0]||''}
 function folderExt(path){return path.split('.').pop().toLowerCase()}
@@ -1135,11 +1184,11 @@ function backupObject(v){return v&&typeof v==='object'&&!Array.isArray(v)}
 function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prototype','constructor'].includes(k)?undefined:x);if(!backupObject(v)||v.kind!==BACKUP_KIND||v.version!==1||!backupObject(v.state)||!Array.isArray(v.books)||!Array.isArray(v.metadata)||!Array.isArray(v.files))throw Error('Ez nem Az én könyvespolcom megfelelő JSON-mentése.');const ids=new Set();
  for(const b of v.books){if(!backupObject(b)||typeof b.id!=='string'||!b.id||b.id===BACKUP_CATALOG_ID||typeof b.title!=='string'||!b.title.trim()||ids.has(b.id))throw Error('Hibás vagy ismétlődő könyvadat a mentésben.');ids.add(b.id)}
  for(const m of v.metadata)if(!backupObject(m)||typeof m.title!=='string'||!m.title.trim()||typeof m.key!=='string'||m.key!==detailKey(m.title,m.author))throw Error('Hibás Calibre-metaadat a mentésben.');
- const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
+ const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
  const fileIds=new Set();let bytes=0;for(const f of v.files){if(!backupObject(f)||!ids.has(f.id)||fileIds.has(f.id)||!['epub','pdf'].includes(f.format)||typeof f.name!=='string'||!f.name.toLowerCase().endsWith('.'+f.format)||typeof f.base64!=='string'||(f.base64.length%4!==0||/[^A-Za-z0-9+/=]/.test(f.base64)||/=/.test(f.base64.slice(0,-2))||!/^[A-Za-z0-9+/]*={0,2}$/.test(f.base64.slice(-4))))throw Error('Hibás EPUB/PDF fájl a mentésben.');fileIds.add(f.id);bytes+=f.base64.length*0.75;if(bytes>BACKUP_FILE_LIMIT+3*v.files.length)throw Error('A mentésben túl sok könyvfájl van.')}
  return v
 }
-function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,dailyGoal:Number(v.dailyGoal)||30}}
+function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},bookFormats:v.bookFormats||{},entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,dailyGoal:Number(v.dailyGoal)||30}}
 async function fileBase64(file){const bytes=new Uint8Array(await file.arrayBuffer());let result='';for(let i=0;i<bytes.length;i+=24576)result+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));return result}
 function backupFileDecode(f){const pieces=[];for(let i=0;i<f.base64.length;i+=32768){const raw=atob(f.base64.slice(i,i+32768)),bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);pieces.push(bytes)}return new File(pieces,f.name,{type:f.format==='pdf'?'application/pdf':'application/epub+zip',lastModified:Number(f.lastModified)||Date.now()})}
 function downloadBackupBlob(blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='az_en_konyvespolcom_mentes_'+dayKey()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
