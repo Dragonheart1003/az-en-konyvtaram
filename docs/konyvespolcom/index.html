@@ -215,6 +215,93 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
   width:min(calc((100% - 10px)*.5318),calc(100cqh*1.333333));
  }
 }
+
+/* Fekvő nézet: a rögzített alkalmazáskeret minden oldalon a látható
+   böngészőmagassághoz igazodik. Hosszú szöveg/lista csak a saját paneljén görgethető. */
+@media(min-width:850px) and (orientation:landscape){
+ #toc.page,#bookdetail.page,#overview.page,#stats.page,#postcard.page{
+  height:100vh;height:100dvh;min-height:0;max-height:100dvh;overflow:hidden;
+ }
+ #bookdetail.page,#overview.page,#stats.page,#postcard.page{
+  gap:clamp(6px,1.15dvh,12px);padding-top:clamp(6px,1.1dvh,12px);padding-bottom:clamp(6px,1.1dvh,12px);
+ }
+ #bookdetail>.ribbon,#overview>.ribbon,#stats>.ribbon,#stats>.stats-menu,#toc>.toc-header{flex:0 0 auto}
+ #bookdetail>.ribbon,#overview>.ribbon,#stats>.ribbon{padding:clamp(5px,.9dvh,11px) 12px;min-height:44px}
+ /* Statisztika: a teljes könyvtorony látszik, a jobb oldali diagram rugalmas. */
+ #stats>.stats-menu{gap:4px;padding:clamp(4px,.8dvh,7px)}
+ #stats .stats-menu button{min-width:0;white-space:normal;font-size:clamp(11px,1.8dvh,15px);padding:clamp(5px,.9dvh,8px) 3px;line-height:1.15}
+ #stats .stats-main{flex:1 1 0;min-height:0;min-width:0;width:100%;overflow:hidden;container-type:size;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr);align-items:stretch}
+ #stats #statTower{
+  align-self:center;justify-self:center;min-height:0;max-height:100%;height:auto;
+  aspect-ratio:772/733;
+  width:min(100%,calc((100vh - 185px)*1.053206));
+  width:min(100%,calc(100cqh*1.053206));
+ }
+ #stats .stats-main>div:nth-child(2){min-height:0;min-width:0;grid-template-rows:auto minmax(115px,1fr) auto;align-content:stretch;gap:clamp(6px,1.15dvh,10px)!important;overflow:auto}
+ #stats .stat-grid{gap:clamp(4px,.9dvh,7px)}
+ #stats .statbox{padding:clamp(5px,1.2dvh,10px) 3px;font-size:clamp(11px,1.8dvh,15px)}
+ #stats .statbox span{font-size:clamp(18px,2.8dvh,24px)}
+ #stats .statbox b{font-size:clamp(15px,2.8dvh,24px);margin:clamp(3px,.7dvh,7px) 0}
+ #stats .stats-chart{display:flex;flex-direction:column;min-width:0;min-height:0}
+ #stats .stats-chart h3,#stats .genres-panel h3{flex:0 0 auto;padding:clamp(5px,1dvh,8px) 10px}
+ #stats .chartgraph{height:auto;min-height:76px;flex:1 1 0;padding:clamp(5px,1.2dvh,15px) 8px}
+ #stats .genres-content{gap:6px;padding:clamp(6px,1.1dvh,12px)}
+ #stats #statGenres{min-width:0;flex:1 1 200px;max-height:clamp(48px,12dvh,112px);overflow:auto}
+ #stats .genres-content .pink-btn{flex:0 0 auto;padding:8px 10px;font-size:clamp(12px,1.8dvh,15px)}
+ /* Tartalomjegyzék: a fejezetlista saját görgetése mellett a folytatás és a kép bent marad. */
+ #tocMain{flex:1 1 0;min-height:0;min-width:0;overflow:hidden;container-type:size;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:12px;padding:0 12px 12px}
+ #toc .toc-controls{min-height:0;min-width:0;justify-content:flex-start;padding:clamp(7px,1.5dvh,20px);overflow:hidden}
+ #toc #chapterList{min-height:0;flex:1 1 auto;overflow:auto;align-content:start;padding:2px 6px 6px 2px}
+ #toc .chapter{min-height:clamp(42px,7dvh,60px);padding:8px 10px;font-size:clamp(15px,2.65dvh,22px)}
+ #toc .history-card{flex:0 0 auto;min-height:0;padding:clamp(7px,1.3dvh,14px) 12px;margin:2px 0 0}
+ #toc #tocIllustration{align-self:center;justify-self:center;margin:0;height:auto;max-height:100%;aspect-ratio:1448/1086;width:min(100%,calc(100cqh*1.333333))}
+ /* Könyvadatlap: a borító kisebb ablakban kisebb, a fülszöveg olvasható marad. */
+ #bookdetail>.detail-main{flex:0 1 auto;min-height:0;max-height:42dvh;overflow:auto;grid-template-columns:clamp(90px,19dvh,200px) minmax(0,1fr);gap:clamp(10px,2dvh,22px);padding:clamp(8px,1.5dvh,13px)}
+ #bookdetail .detail-cover{width:100%;height:auto;max-height:34dvh;aspect-ratio:2/3}
+ #bookdetail .detail-basics h1{font-size:clamp(19px,3.8dvh,32px)}
+ #bookdetail .detail-author{margin:4px 0 7px;font-size:clamp(14px,2.4dvh,20px)}
+ #bookdetail .detail-fields{gap:3px;margin-bottom:6px}
+ #bookdetail .detail-actions{gap:5px;margin-top:5px}
+ #bookdetail .detail-actions button{padding:6px 8px}
+ #bookdetail>.detail-lower{flex:1 1 0;min-height:0;min-width:0;container-type:size;grid-template-rows:minmax(0,1fr);align-items:stretch;overflow:hidden}
+ #bookdetail .detail-description{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:clamp(8px,1.3dvh,13px)}
+ #bookdetail .detail-description>h2,#bookdetail .detail-description>.detail-actions,#bookdetail .detail-description>.detail-status{flex:0 0 auto}
+ #bookdetail #detailDescription{flex:1 1 0;min-height:0;overflow:auto;padding-right:6px;font-size:clamp(14px,2.35dvh,18px)}
+ #bookdetail #detailCompanion{align-self:center;justify-self:center;height:auto;max-height:100%;width:min(100%,calc(100cqh*1.333333));aspect-ratio:1448/1086}
+ /* Olvasási áttekintő és jegyzetfüzet: nem a teljes oldal, csak a jegyzetlista görget. */
+ #overview>.over-preview{flex:0 1 auto;min-height:0;max-height:27dvh;overflow:auto;padding:clamp(9px,1.6dvh,17px)}
+ #overview .over-preview h2{font-size:clamp(19px,3.3dvh,29px);margin:0 0 7px;overflow-wrap:anywhere}
+ #overview .over-preview p{font-size:clamp(15px,2.65dvh,21px);line-height:1.32;-webkit-line-clamp:3;margin:0 0 8px}
+ #overview .preview-foot{padding-top:6px}
+ #overview>.over-controls{flex:0 0 auto;gap:5px}
+ #overview>.over-controls button{padding:clamp(5px,1.1dvh,8px) 6px}
+ #overview>.over-grid{flex:1 1 0;min-height:0;min-width:0;grid-template-rows:minmax(0,1fr);align-items:stretch;overflow:hidden}
+ #overview #overviewNotes{height:100%;min-height:0;overflow:auto}
+ #overview .over-right{grid-template-rows:auto auto minmax(64px,1fr) auto auto;min-height:0;align-items:stretch;overflow:auto;gap:clamp(5px,.8dvh,10px)}
+ #overview .over-right>.panel-book:not(.companion-panel){padding:clamp(6px,1.1dvh,10px)}
+ #overview .over-right .section-label{margin-bottom:4px}
+ #overview .mark-card{padding:4px;margin:4px 0;font-size:clamp(18px,3.2dvh,28px)}
+ #overview .over-right button{padding:clamp(5px,.9dvh,9px) 8px}
+ #overview .progress-track{margin:5px 0}
+ #overview .companion-panel{min-height:0;display:grid;place-items:center;container-type:size}
+ #overview #overviewCompanion{height:auto;max-height:100%;width:min(100%,calc(100cqh*1.333333));aspect-ratio:1448/1086}
+ /* Havi képeslap: teljes illusztráció és mentési gombok ugyanabban az ablakban. */
+ #postcard>.postcard-card{display:flex;flex-direction:column;min-height:0;height:min(100%,800px);max-height:100%;overflow:hidden;padding:clamp(8px,1.7dvh,13px)}
+ #postcard .postcard-head{flex:0 0 auto;margin:0 0 clamp(6px,1.4dvh,14px);padding:clamp(6px,1.2dvh,12px) 36px}
+ #postcard .postgrid{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr);container-type:size;align-items:stretch;overflow:hidden}
+ #postcard #postArt{align-self:center;justify-self:center;height:auto;aspect-ratio:412/462;max-height:100%;width:min(100%,calc(100cqh*.891775))}
+ #postcard .post-info{min-height:0;overflow:auto;padding:3px 6px}
+ #postcard .post-info h2{font-size:clamp(18px,3.4dvh,29px);line-height:1.2;margin-bottom:10px}
+ #postcard .post-row{padding:clamp(5px,1.1dvh,10px) 10px;margin:3px 0}
+ #postcard .post-row b{font-size:clamp(12px,2.1dvh,16px)}
+ #postcard .post-actions,#postcard #postStatus{flex:0 0 auto;margin:clamp(5px,1.1dvh,10px) 0 0}
+}
+@media(min-width:850px) and (orientation:landscape) and (max-height:760px){
+ #overview .over-preview p{-webkit-line-clamp:2}
+ #overview .over-preview h2{margin-bottom:4px}
+ #overview .over-right .mark-card{font-size:19px;padding:2px}
+ #overview .over-right .section-label{font-size:12px}
+}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
