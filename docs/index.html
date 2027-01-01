@@ -701,9 +701,15 @@
         <div style="margin-top:18px;padding:13px;border:1px solid #c4b5fd;border-radius:12px;background:#faf5ff;">
             <h3 style="margin:0 0 7px;color:#581c87;font-size:0.95rem;">📚 Könyvek importálása Calibre-ből</h3>
             <p style="font-size:0.8rem;color:#4b4263;margin:0 0 10px;">
-                A Calibre-ből kimentett ZIP-fájl új könyveket ad hozzá a könyvtáradhoz. A meglévő könyveket és olvasási adataidat nem módosítja.
+                Válaszd ki közvetlenül a Calibre könyvtár főmappáját, vagy importálj ZIP-fájlt. Csak az OPF-metaadatokat és a borítókat olvassa be, az EPUB-fájlokat nem. Az olvasási adataid megmaradnak.
             </p>
+            <p id="dbInfo" style="font-size:.77rem;color:#166534;"></p>
+            <label style="display:flex;align-items:center;gap:8px;font-size:.8rem;margin:10px 0;"><input id="refreshExistingCalibre" type="checkbox"> A meglévő könyvek Calibre-adatait és borítóit is frissítem (olvasási dátumok, értékelés, formátum és kedvencek megmaradnak).</label>
             <label class="action-btn btn-green" style="text-align:center;margin-top:0;">
+                📁 Calibre könyvmappa kiválasztása
+                <input type="file" webkitdirectory multiple style="display:none;" onchange="importCalibreFolder(event)">
+            </label>
+            <label class="action-btn btn-green" style="text-align:center;margin-top:8px;">
                 📥 Calibre ZIP kiválasztása
                 <input type="file" accept=".zip,application/zip" style="display:none;" onchange="importCalibreZip(event)">
             </label>
@@ -711,10 +717,12 @@
         </div>
     </section>
 
+    <div id="dbBusy" role="status" style="position:fixed;inset:0;z-index:99999;background:rgba(38,25,48,.75);color:white;display:grid;place-items:center;text-align:center;padding:24px;font-weight:700;">Könyvtár betöltése…</div>
+    <style>#dbBusy[hidden]{display:none!important}</style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script>
-        let books = JSON.parse(localStorage.getItem('myLibraryBooks')) || [];
-        let readingGoals = JSON.parse(localStorage.getItem('myReadingGoals')) || {};
+        let books = [];
+        let readingGoals = {};
         let selectedYear = new Date().getFullYear();
         if (selectedYear < 2024) selectedYear = 2024;
         let currentFormatFilter = 'all';
@@ -727,50 +735,195 @@
             return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
         }
 
-        // Közös könyvlista: csak a helyben megváltoztatott mezőket írjuk vissza.
-        let libraryBaseline = JSON.parse(JSON.stringify(books));
-        function persist(replaceCatalog = false) {
-            let result = books;
-            if (!replaceCatalog) {
-                const latest = JSON.parse(localStorage.getItem('myLibraryBooks') || '[]');
-                if (!Array.isArray(latest)) throw new Error('Érvénytelen könyvlista.');
-                const before = new Map(libraryBaseline.map(b => [String(b.id), b]));
-                const now = new Map(books.map(b => [String(b.id), b]));
-                const existing = new Map(latest.map(b => [String(b.id), b]));
-                const changed = (a,b) => JSON.stringify(a) !== JSON.stringify(b);
-                result = [];
-                for (const b of books) {
-                    const id = String(b.id), old = before.get(id), fresh = existing.get(id);
-                    if (!old) { result.push(b); continue; }
-                    if (!fresh) continue; // ne támasszuk fel a másik ablakban törölt könyvet
-                    const merged = {...fresh};
-                    for (const key of new Set([...Object.keys(old), ...Object.keys(b)])) {
-                        if (changed(old[key], b[key])) {
-                            if (Object.hasOwn(b,key)) merged[key] = b[key];
-                            else delete merged[key];
-                        }
-                    }
-                    result.push(merged);
-                }
-                for (const b of latest) if (!before.has(String(b.id))&&!now.has(String(b.id))) result.push(b);
+// Közös, helyi könyvtári adatbázis - mindkét alkalmazás ugyanazt használja.
+const LibraryDB = (() => {
+    const NAME='az_en_konyvtaram_catalog_v1', SIGNAL='az_en_konyvtaram_catalog_changed_v1';
+    let readyPromise, channel;
+    const subscribers=new Set();
+    function emitLocal(){for(const fn of subscribers){try{fn()}catch(e){console.warn(e)}}}
+    try{channel=new BroadcastChannel(SIGNAL);channel.onmessage=emitLocal}catch(e){}
+    window.addEventListener('storage',e=>{if(e.key===SIGNAL)emitLocal()});
+    function notify(){if(channel)channel.postMessage('changed');else try{localStorage.setItem(SIGNAL,String(Date.now())+Math.random())}catch(e){}}
+    function request(req){return new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error||Error('Adatbázishiba.'))})}
+    function txDone(tx){return new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('A mentés megszakadt.'));tx.onerror=()=>no(tx.error||Error('Adatbázishiba.'))})}
+    function equal(a,b){return a===b||(a!==null&&b!==null&&typeof a==='object'&&typeof b==='object'&&JSON.stringify(a)===JSON.stringify(b))}
+    function legacy(key,fallback){const s=localStorage.getItem(key);return s===null?fallback:JSON.parse(s)}
+    function prepareRows(rows){
+        if(!Array.isArray(rows)||rows.some(b=>!b||typeof b!=='object'||Array.isArray(b)))throw Error('Érvénytelen könyvlista.');
+        const used=new Set(rows.filter(b=>Number.isSafeInteger(Number(b.id))&&Number(b.id)>0).map(b=>String(Number(b.id))));
+        let next=Date.now(),seen=new Set();
+        return rows.map(b=>{
+            let id=Number(b.id);
+            if(!Number.isSafeInteger(id)||id<=0||seen.has(String(id))){
+                while(used.has(String(next))||seen.has(String(next)))next++;
+                id=next++;used.add(String(id));
             }
-            localStorage.setItem('myLibraryBooks', JSON.stringify(result));
-            books = result;
-            libraryBaseline = JSON.parse(JSON.stringify(result));
-            localStorage.setItem('myReadingGoals', JSON.stringify(readingGoals));
+            seen.add(String(id));return {...b,id};
+        })
+    }
+    function ready(){
+        if(readyPromise)return readyPromise;
+        readyPromise=(async()=>{
+            if(!window.indexedDB)throw Error('Az IndexedDB nem érhető el.');
+            const db=await new Promise((ok,no)=>{
+                const r=indexedDB.open(NAME,1);
+                r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta')};
+                r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(Error('Zárd be a régi megnyitott alkalmazásablakokat.'));
+            });
+            db.onversionchange=()=>{db.close();readyPromise=null};
+            const tx=db.transaction(['books','meta'],'readwrite'),done=txDone(tx);done.catch(()=>{});
+            try{
+                const meta=tx.objectStore('meta'),st=tx.objectStore('books');
+                const state=await request(meta.get('state'));
+                if(!state){
+                    const rows=prepareRows(legacy('myLibraryBooks',[]));
+                    const goals=legacy('myReadingGoals',{});
+                    if(!goals||typeof goals!=='object'||Array.isArray(goals))throw Error('Érvénytelen olvasási célok.');
+                    for(let i=0;i<rows.length;i++)st.put({key:String(rows[i].id),order:i,row:rows[i]});
+                    meta.put({front:0,goals},'state');
+                }
+                await done;
+                return db;
+            }catch(e){try{tx.abort()}catch(_){};await done.catch(()=>{});db.close();throw e}
+        })().catch(e=>{readyPromise=null;throw e});
+        return readyPromise;
+    }
+    async function run(stores,mode,fn){
+        const db=await ready(),tx=db.transaction(stores,mode),done=txDone(tx);done.catch(()=>{});
+        try{const out=await fn(tx);await done;return out}catch(e){try{tx.abort()}catch(_){};await done.catch(()=>{});throw e}
+    }
+    async function read(){
+        return run(['books','meta'],'readonly',async tx=>{
+            const [records,state]=await Promise.all([request(tx.objectStore('books').getAll()),request(tx.objectStore('meta').get('state'))]);
+            return {books:records.sort((a,b)=>a.order-b.order).map(r=>r.row),readingGoals:state.goals||{}};
+        });
+    }
+    async function get(id){return run(['books'],'readonly',async tx=>(await request(tx.objectStore('books').get(String(id))))?.row||null)}
+    // Csak a megváltozott könyveket és mezőket írjuk, másik ablakból érkező adatot nem írunk felül.
+    async function apply(before,after,oldGoals,newGoals,replace=false){
+        const old=new Map(before.map(b=>[String(b.id),b])),now=new Map(after.map(b=>[String(b.id),b]));
+        const result=await run(['books','meta'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),meta=tx.objectStore('meta'),state=await request(meta.get('state'));
+            if(replace){
+                const rows=prepareRows(after);
+                st.clear();rows.forEach((b,i)=>st.put({key:String(b.id),order:i,row:b}));
+                state.front=0;state.goals={...newGoals};meta.put(state,'state');
+                return {books:rows,readingGoals:state.goals};
+            }
+            const result=new Map(after.map(b=>[String(b.id),b]));
+            const newRows=after.filter(b=>!old.has(String(b.id)));
+            let first=state.front-newRows.length;state.front=first;
+            for(const b of newRows){
+                const key=String(b.id);
+                if(await request(st.get(key)))throw Error('Ismétlődő könyvazonosító. Próbáld újra a mentést.');
+                st.add({key,order:first++,row:b});
+            }
+            for(const [key,a] of old){
+                const b=now.get(key);
+                if(!b){st.delete(key);continue}
+                const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>!equal(a[k],b[k]));
+                if(!keys.length)continue;
+                const current=await request(st.get(key));
+                if(!current){result.delete(key);continue}
+                const merged={...current.row};
+                for(const k of keys){if(Object.hasOwn(b,k))merged[k]=b[k];else delete merged[k]}
+                st.put({...current,row:merged});result.set(key,merged);
+            }
+            const goals={...(state.goals||{})};
+            for(const k of new Set([...Object.keys(oldGoals),...Object.keys(newGoals)])){
+                if(!equal(oldGoals[k],newGoals[k])){if(Object.hasOwn(newGoals,k))goals[k]=newGoals[k];else delete goals[k]}
+            }
+            state.goals=goals;meta.put(state,'state');
+            return {books:after.map(b=>result.get(String(b.id))).filter(Boolean),readingGoals:goals};
+        });
+        notify();return result;
+    }
+    async function update(id,fn){
+        const out=await run(['books'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),r=await request(st.get(String(id)));
+            if(!r)throw Error('A könyv már nem található a Könyvtárban.');
+            const value=fn({...r.row});if(!value)throw Error('A könyv nem módosítható.');
+            st.put({...r,row:value});return value;
+        });notify();return out;
+    }
+    async function removeExact(row){
+        await run(['books'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),r=await request(st.get(String(row.id)));
+            if(!r||!equal(r.row,row))throw Error('A könyv időközben változott. Nyisd meg újra.');
+            st.delete(r.key);
+        });notify();
+    }
+    async function restore(row){
+        const out=await run(['books','meta'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),meta=tx.objectStore('meta'),state=await request(meta.get('state'));
+            const key=String(row.id),r=await request(st.get(key));
+            if(r){if(r.row.title!==row.title||r.row.author!==row.author)throw Error('Ezt az azonosítót másik könyv használja.');return r.row}
+            state.front--;st.add({key,order:state.front,row});meta.put(state,'state');return row;
+        });notify();return out;
+    }
+    return {ready,read,get,apply,update,removeExact,restore,prepareRows,subscribe(fn){subscribers.add(fn);return()=>subscribers.delete(fn)}};
+})();
+
+        let libraryBaseline=[],goalsBaseline={},libraryBusy=true,libraryReady=false,refreshPending=false,refreshing=false,libraryGeneration=0;
+        let nextBookId=Date.now();
+        function allocateBookId(){
+            nextBookId=Math.max(nextBookId+1,Date.now());
+            const ids=new Set(books.map(b=>String(b.id)));
+            while(ids.has(String(nextBookId)))nextBookId++;
+            return nextBookId;
         }
-        function refreshLinkedLibrary() {
-            try {
-                const next = JSON.parse(localStorage.getItem('myLibraryBooks') || '[]');
-                if (!Array.isArray(next)) return;
-                books = next;
-                libraryBaseline = JSON.parse(JSON.stringify(next));
-                renderBooks(); renderWishlist(); renderSeries(); renderStats();
-            } catch (e) { console.warn('Könyvtár frissítése:', e); }
+        function adopt(snapshot){
+            books=snapshot.books;readingGoals=snapshot.readingGoals;
+            libraryBaseline=books.map(b=>({...b}));goalsBaseline={...readingGoals};
         }
-        window.addEventListener('storage', e => { if (e.key === 'myLibraryBooks') refreshLinkedLibrary(); });
-        window.addEventListener('pageshow', e => { if (e.persisted) refreshLinkedLibrary(); });
-        window.addEventListener('focus', refreshLinkedLibrary);
+        function lockLibrary(message){
+            libraryBusy=true;libraryGeneration++;
+            const el=document.getElementById('dbBusy');el.hidden=false;el.textContent=message;
+        }
+        function unlockLibrary(){
+            libraryBusy=false;document.getElementById('dbBusy').hidden=true;
+            if(refreshPending){refreshPending=false;refreshLinkedLibrary()}
+        }
+        async function persist(replaceCatalog=false,keepBusy=false){
+            if(!libraryReady)return false;
+            if(!keepBusy)lockLibrary('Mentés…');
+            try{
+                adopt(await LibraryDB.apply(libraryBaseline,books,goalsBaseline,readingGoals,replaceCatalog));
+                return true;
+            }catch(e){
+                books=libraryBaseline.map(b=>({...b}));readingGoals={...goalsBaseline};
+                console.error(e);alert('Nem sikerült menteni. A korábban elmentett adatok megmaradtak. '+(e?.message||''));
+                return false;
+            }finally{if(!keepBusy)unlockLibrary()}
+        }
+        function renderActive(){
+            for(const [id,fn] of [['books',renderBooks],['wishlist',renderWishlist],['series',renderSeries],['stats',renderStats]]){
+                if(document.getElementById('view-'+id).classList.contains('active'))fn();
+            }
+        }
+        async function refreshLinkedLibrary(){
+            if(!libraryReady||libraryBusy||refreshing){refreshPending=true;return}
+            refreshing=true;const generation=libraryGeneration;
+            try{
+                const snapshot=await LibraryDB.read();
+                if(libraryBusy||generation!==libraryGeneration){refreshPending=true;return}
+                adopt(snapshot);renderActive();
+            }catch(e){console.warn('Könyvtár frissítése:',e)}
+            finally{refreshing=false;if(refreshPending&&!libraryBusy){refreshPending=false;refreshLinkedLibrary()}}
+        }
+        LibraryDB.subscribe(refreshLinkedLibrary);
+        window.addEventListener('pageshow',e=>{if(e.persisted)refreshLinkedLibrary()});
+        window.addEventListener('focus',refreshLinkedLibrary);
+        async function initializeLibrary(){
+            lockLibrary('Könyvtár betöltése…');
+            try{
+                adopt(await LibraryDB.read());libraryReady=true;renderActive();unlockLibrary();
+                document.getElementById('dbInfo').textContent='Helyi IndexedDB-tárhely aktív. A korábbi tároló biztonsági másolata megmaradt.';
+            }catch(e){
+                console.error(e);document.getElementById('dbBusy').textContent='A könyvtár tárolója nem nyitható meg. A régi adatokhoz nem nyúltam. Zárd be a többi könyvtárablakot, majd frissítsd az oldalt.';
+            }
+        }
+
         function openKonyvespolc(id) {
             const url = new URL('./konyvespolcom/', location.href);
             if (id !== undefined) url.searchParams.set('book', String(id));
@@ -983,7 +1136,8 @@
             document.getElementById('api-results').innerHTML = '<p style="font-size:0.78rem;color:#15803d;font-weight:600;">✅ Adatok betöltve az űrlapba! Válaszd ki a formátumot és mentsd el.</p>';
         }
 
-        function saveBook() {
+        async function saveBook() {
+            if(libraryBusy||!libraryReady)return;
             const hungarianTitle = document.getElementById('b-title').value.trim();
             const originalTitle = document.getElementById('b-original-title').value.trim();
             const title = hungarianTitle || originalTitle;
@@ -991,6 +1145,7 @@
             if (!title || !author) return alert('Legalább az egyik címet (magyar vagy eredeti) és a szerzőt add meg!');
 
             const existingBook = editingBookId !== null ? books.find(b => b.id === editingBookId) : null;
+            if(editingBookId!==null&&!existingBook)return alert('A könyvet időközben törölték. Nyisd meg újra a könyvlistát.');
             // A kiválasztott állapotot közvetlenül mentés előtt olvassuk ki,
             // és csak az ismert állapotértékeket engedjük elmenteni.
             const selectedStatus = document.getElementById('b-status').value;
@@ -1011,7 +1166,7 @@
             if (safeStatus === 'read' && !readingEnd) { readingEnd = today; if (!readingStart) readingStart = today; }
             const book = {
                 ...(existingBook || {}),
-                id: existingBook ? existingBook.id : Date.now(),
+                id: existingBook ? existingBook.id : allocateBookId(),
                 title,
                 originalTitle,
                 author,
@@ -1039,10 +1194,10 @@
                 books.unshift(book);
             }
             const wasEditing = editingBookId !== null;
+            if(!await persist())return;
             editingBookId = null;
             document.getElementById('save-book-btn').textContent = '💾 Mentés a könyvtárba';
             document.getElementById('cancel-edit-btn').style.display = 'none';
-            persist();
             ['api-query','b-title','b-original-title','b-author','b-pages','b-series','b-vol','b-cover','b-purchase-date','b-reading-start','b-reading-end'].forEach(id => document.getElementById(id).value = '');
             document.getElementById('api-results').innerHTML = '';
             document.getElementById('b-rating').value = '0';
@@ -1090,49 +1245,55 @@
             triggerNav('books');
         }
 
-        function toggleFav(id) {
+        async function toggleFav(id) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
-            if (b) { b.fav = !b.fav; persist(); renderBooks(); renderWishlist(); }
+            if (b) { b.fav = !b.fav; if(!await persist())return; renderBooks(); renderWishlist(); }
         }
 
-        function toggleFormat(id) {
+        async function toggleFormat(id) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
             if (b) {
                 b.format = (b.format === 'ebook') ? 'print' : 'ebook';
-                persist();
+                if(!await persist())return;
                 renderBooks();
                 renderWishlist();
                 renderSeries();
             }
         }
 
-        function cycleRating(id) {
+        async function cycleRating(id) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
-            if (b) { b.rating = (b.rating % 5) + 1; persist(); renderBooks(); }
+            if (b) { b.rating = (b.rating % 5) + 1; if(!await persist())return; renderBooks(); }
         }
 
-        function markReading(id) {
+        async function markReading(id) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
             if (b) {
                 b.status = 'reading';
                 if (!b.readingStart) b.readingStart = localDateString();
                 b.readingEnd = '';
-                persist();
+                if(!await persist())return;
                 renderBooks();
                 renderWishlist();
                 renderStats();
             }
         }
 
-        function markRead(id) {
+        async function markRead(id) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
-            if (b) { const today = localDateString(); b.status = 'read'; if (!b.purchaseDate) b.purchaseDate = today; if (!b.readingStart) b.readingStart = today; if (!b.readingEnd) b.readingEnd = today; persist(); renderBooks(); renderWishlist(); renderStats(); }
+            if (b) { const today = localDateString(); b.status = 'read'; if (!b.purchaseDate) b.purchaseDate = today; if (!b.readingStart) b.readingStart = today; if (!b.readingEnd) b.readingEnd = today; if(!await persist())return; renderBooks(); renderWishlist(); renderStats(); }
         }
 
-        function deleteBook(id) {
+        async function deleteBook(id) {
+            if(libraryBusy||!libraryReady)return;
             if (!confirm('Biztosan törlöd ezt a könyvet?')) return;
             books = books.filter(x => x.id !== id);
-            persist();
+            if(!await persist())return;
             renderBooks();
             renderWishlist();
             renderSeries();
@@ -1155,23 +1316,25 @@
             renderBooks();
         }
 
+        function libraryEscape(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+        function librarySafeCover(value){const s=String(value||'').trim();return /^(https?:\/\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(s)?libraryEscape(s):''}
         function bookCardHTML(b) {
-            const stars = b.rating > 0 ? '⭐'.repeat(b.rating) : '☆ Értékelés';
+            const rating=Math.max(0,Math.min(5,Math.floor(Number(b.rating)||0)));const stars=rating?'⭐'.repeat(rating):'☆ Értékelés';
             const statusText = ({ unread: 'Olvasásra vár', reading: 'Éppen olvasom', read: 'Kiolvasva ✅', wishlist: 'Kívánságlista 💖' })[b.status] || 'Olvasásra vár';
             const isEbook = b.format === 'ebook';
             const fmtBadge = isEbook
                 ? '<span class="format-badge fmt-ebook">📱 E-book</span>'
                 : '<span class="format-badge fmt-print">📖 Nyomtatott</span>';
-            const coverEl = b.cover ? `<img src="${b.cover}" class="book-cover" alt="">` : `<div class="book-cover">${isEbook ? '📱' : '📘'}</div>`;
+            const safeCover=librarySafeCover(b.cover);const coverEl = safeCover ? `<img src="${safeCover}" class="book-cover" loading="lazy" decoding="async" alt="">` : `<div class="book-cover">${isEbook ? '📱' : '📘'}</div>`;
             return `
                 <div class="book-item">
                     ${coverEl}
                     <div class="book-info">
-                        <h3>${b.title} ${b.fav ? '❤️' : ''}</h3>
-                        ${b.originalTitle && normalizeStr(b.originalTitle) !== normalizeStr(b.title) ? `<div class="book-meta" style="font-style:italic;color:#64748b;">Eredeti cím: ${b.originalTitle}</div>` : ''}
-                        <div class="book-meta">${fmtBadge} ${b.author} • ${b.pages} oldal • ${b.year}</div>
-                        <div class="book-meta">${b.series ? `Sorozat: <b>${b.series}</b> (#${b.vol || '?'}) • ` : ''}${statusText}</div>
-                        ${(b.purchaseDate || b.readingStart || b.readingEnd) ? `<div class="book-meta" style="font-size:0.7rem;color:#64748b;">${b.purchaseDate ? '🛒 Beszerezve: ' + b.purchaseDate : ''}${b.readingStart ? ' • 📖 Kezdés: ' + b.readingStart : ''}${b.readingEnd ? ' • 🏁 Befejezés: ' + b.readingEnd : ''}</div>` : ''}
+                        <h3>${libraryEscape(b.title)} ${b.fav ? '❤️' : ''}</h3>
+                        ${b.originalTitle && normalizeStr(b.originalTitle) !== normalizeStr(b.title) ? `<div class="book-meta" style="font-style:italic;color:#64748b;">Eredeti cím: ${libraryEscape(b.originalTitle)}</div>` : ''}
+                        <div class="book-meta">${fmtBadge} ${libraryEscape(b.author)} • ${libraryEscape(b.pages)} oldal • ${libraryEscape(b.year)}</div>
+                        <div class="book-meta">${b.series ? `Sorozat: <b>${libraryEscape(b.series)}</b> (#${libraryEscape(b.vol || '?')}) • ` : ''}${statusText}</div>
+                        ${(b.purchaseDate || b.readingStart || b.readingEnd) ? `<div class="book-meta" style="font-size:0.7rem;color:#64748b;">${b.purchaseDate ? '🛒 Beszerezve: ' + libraryEscape(b.purchaseDate) : ''}${b.readingStart ? ' • 📖 Kezdés: ' + libraryEscape(b.readingStart) : ''}${b.readingEnd ? ' • 🏁 Befejezés: ' + libraryEscape(b.readingEnd) : ''}</div>` : ''}
                         <div class="book-actions">
                             <button class="mini-btn" onclick="toggleFav(${b.id})">${b.fav ? '❤️ Kedvenc' : '🤍 Kedvenc'}</button>
                             <button class="mini-btn" onclick="cycleRating(${b.id})">${stars}</button>
@@ -1191,6 +1354,7 @@
             return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
         }
 
+        let libraryVisibleCount=100, libraryFilterSignature="";
         function renderBooks() {
             const rawQ = document.getElementById('search-input').value || '';
             const q = normalizeStr(rawQ);
@@ -1203,12 +1367,15 @@
                        normalizeStr(b.author).includes(q) ||
                        normalizeStr(b.series).includes(q);
             });
+            const signature=[q,currentFormatFilter,currentStatusFilter].join('|');
+            if(signature!==libraryFilterSignature){libraryFilterSignature=signature;libraryVisibleCount=100}
             document.getElementById('books-list').innerHTML = filtered.length
-                ? filtered.map(bookCardHTML).join('')
+                ? filtered.slice(0,libraryVisibleCount).map(bookCardHTML).join('')+(filtered.length>libraryVisibleCount?'<button class="action-btn btn-green" onclick="libraryVisibleCount+=100;renderBooks()">További könyvek megjelenítése ('+Math.min(libraryVisibleCount,filtered.length)+' / '+filtered.length+')</button>':'')
                 : '<p style="font-size:0.85rem;color:#64748b;text-align:center;">Nincs találat a szűrésre.</p>';
         }
 
-        function setWishlistStatus(id, status) {
+        async function setWishlistStatus(id, status) {
+            if(libraryBusy||!libraryReady)return;
             const b = books.find(x => x.id === id);
             if (!b) return;
             b.status = status;
@@ -1218,7 +1385,7 @@
             // Visszahelyezéskor a kívánságlistába töröljük a korábbi beszerzés dátumát.
             if (status === 'wishlist') b.purchaseDate = '';
             else if (!b.purchaseDate) b.purchaseDate = localDateString();
-            persist();
+            if(!await persist())return;
             renderWishlist();
             renderBooks();
         }
@@ -1239,7 +1406,7 @@
         }
 
         function renderSeries() {
-            const grouped = {};
+            const grouped = Object.create(null);
             books.filter(b => b.series).forEach(b => {
                 if (!grouped[b.series]) grouped[b.series] = [];
                 grouped[b.series].push(b);
@@ -1261,7 +1428,7 @@
                 return `
                     <details style="margin-bottom:10px;border:1px solid #ddd6fe;border-radius:12px;background:#fff;overflow:hidden;">
                         <summary style="cursor:pointer;list-style:none;padding:13px 15px;background:#faf5ff;color:#581c87;font-size:0.95rem;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                            <span>🗄️ ${s}</span>
+                            <span>🗄️ ${libraryEscape(s)}</span>
                             <span style="font-size:0.78rem;color:#7c3aed;white-space:nowrap;">${items.length} kötet　⌄</span>
                         </summary>
                         <div style="padding:12px;">
@@ -1273,14 +1440,15 @@
             }).join('');
         }
 
-        function setReadingGoal(year) {
+        async function setReadingGoal(year) {
+            if(libraryBusy||!libraryReady)return;
             const current = readingGoals[year] || 12;
             const input = prompt(`Hány könyvet szeretnél elolvasni ${year} évben?`, current);
             if (input !== null) {
                 const val = parseInt(input);
                 if (!isNaN(val) && val > 0) {
                     readingGoals[year] = val;
-                    persist();
+                    if(!await persist())return;
                     renderStats();
                 }
             }
@@ -1381,162 +1549,149 @@
                 .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
         }
 
-        async function calibreCoverData(zip, opfPath, doc) {
-            const manifest = Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'item');
-            let coverItem = manifest.find(el => /cover-image/i.test(el.getAttribute('properties') || ''));
-            if (!coverItem) {
-                const coverId = calibreMeta(doc, 'cover');
-                if (coverId) coverItem = manifest.find(el => el.getAttribute('id') === coverId);
+        function calibreIdentity(doc){
+            const identifiers=Array.from(doc.getElementsByTagName('*')).filter(el=>el.localName==='identifier');
+            const uuid=identifiers.find(el=>/uuid/i.test(el.getAttribute('id')||'')||/uuid/i.test(el.getAttributeNS('http://www.idpf.org/2007/opf','scheme')||'')||/^urn:uuid:/i.test(el.textContent||''));
+            return String(uuid?.textContent||'').trim().replace(/^urn:uuid:/i,'').toLowerCase();
+        }
+        function mimeFor(name){return /\.png$/i.test(name)?'image/png':/\.webp$/i.test(name)?'image/webp':'image/jpeg'}
+        async function coverThumbnail(blob){
+            let bitmap;
+            try{
+                bitmap=await createImageBitmap(blob);
+                const scale=Math.min(1,440/bitmap.width,640/bitmap.height);
+                const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+                const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+                return canvas.toDataURL('image/jpeg',.84);
+            }catch(e){console.warn('A borító nem olvasható:',e);return ''}
+            finally{bitmap?.close()}
+        }
+        function coverPath(opfPath,doc,files){
+            const dir=opfPath.slice(0,opfPath.lastIndexOf('/')+1),stem=opfPath.replace(/\.opf$/i,'');
+            const manifest=Array.from(doc.getElementsByTagName('*')).filter(el=>el.localName==='item');
+            const id=calibreMeta(doc,'cover'),item=manifest.find(el=>/cover-image/i.test(el.getAttribute('properties')||''))||manifest.find(el=>id&&el.getAttribute('id')===id);
+            const names=[];
+            if(item?.getAttribute('href')){let href=item.getAttribute('href');try{href=decodeURIComponent(href)}catch(_){};names.push(dir+href)}
+            names.push(dir+'cover.jpg',dir+'cover.jpeg',dir+'cover.png',dir+'cover.webp',stem+'.jpg',stem+'.jpeg',stem+'.png',stem+'.webp');
+            for(const name of names){const normalized=name.split('/').reduce((p,s)=>{if(s==='..')p.pop();else if(s&&s!=='.')p.push(s);return p},[]).join('/');const f=files.get(normalized.toLowerCase());if(f)return f}
+            return null;
+        }
+        function isbnClean(value){return String(value||'').replace(/[^0-9X]/gi,'').toUpperCase()}
+        function makeImportIndex(list){
+            const keys=new Map();
+            function rowKeys(b){
+                const a=calibreNormalize(b.author),i=isbnClean(b.isbn),u=b.calibreUuid;
+                return [...new Set([u?'u:'+u:'',i?'i:'+i:'',...([b.title,b.originalTitle].map(calibreNormalize).filter(t=>t&&a).map(t=>'t:'+t+'|'+a))].filter(Boolean))];
             }
-            const candidates = [];
-            if (coverItem?.getAttribute('href')) candidates.push(coverItem.getAttribute('href'));
-            const folder = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
-            candidates.push(folder + 'cover.jpg', folder + 'cover.jpeg', folder + 'cover.png',
-                'cover.jpg', 'cover.jpeg', 'cover.png');
-            for (const candidate of candidates) {
-                const normalized = candidate.split('/').reduce((parts, bit) => {
-                    if (bit === '..') parts.pop(); else if (bit && bit !== '.') parts.push(bit);
-                    return parts;
-                }, []).join('/');
-                const file = zip.file(normalized);
-                if (file) {
-                    const blob = await file.async('blob');
-                    if (!blob.type.startsWith('image/')) continue;
-                    return await new Promise(resolve => {
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(reader.result);
-                        reader.onerror = () => resolve('');
-                        reader.readAsDataURL(blob);
-                    });
+            function add(b){for(const k of rowKeys(b)){if(!keys.has(k))keys.set(k,new Set());keys.get(k).add(String(b.id))}}
+            list.forEach(add);
+            function match(b){
+                const ids=new Set();
+                for(const k of rowKeys(b))for(const id of keys.get(k)||[])ids.add(id);
+                return [...ids];
+            }
+            return {add,match};
+        }
+        async function processCalibre(entries){
+            const opfs=entries.filter(e=>/\.opf$/i.test(e.name));
+            if(!opfs.length){alert('Nem találtam OPF metaadatfájlt. A Calibre könyvtár főmappáját vagy a megfelelő ZIP-et válaszd ki.');return}
+            const refresh=document.getElementById('refreshExistingCalibre').checked;
+            lockLibrary('Calibre importálása… 0 / '+opfs.length);
+            let added=0,updated=0,skipped=0,failed=0,ambiguous=0,done=0,dirty=0,storageFailed=false;
+            let pending={added:0,updated:0};
+            const index=makeImportIndex(books),byId=new Map(books.map(b=>[String(b.id),b]));
+            async function flush(){
+                if(!dirty)return true;
+                if(!await persist(false,true)){dirty=0;pending={added:0,updated:0};storageFailed=true;return false;}
+                added+=pending.added;updated+=pending.updated;pending={added:0,updated:0};dirty=0;
+                byId.clear();books.forEach(b=>byId.set(String(b.id),b));return true;
+            }
+            const files=new Map(entries.map(e=>[e.name.toLowerCase(),e]));
+            try{
+                for(const opf of opfs){
+                    done++;
+                    try{
+                        const doc=new DOMParser().parseFromString(await opf.text(),'application/xml');
+                        if(doc.querySelector('parsererror'))throw Error('Érvénytelen OPF');
+                        const title=calibreText(doc,'title'),author=Array.from(doc.getElementsByTagName('*')).filter(el=>el.localName==='creator').map(el=>(el.textContent||'').trim()).filter(Boolean).join(', ');
+                        if(!title||!author)throw Error('Hiányzó cím/szerző');
+                        const date=calibreText(doc,'date'),yearMatch=date.match(/(19|20)\d{2}/),vol=calibreMeta(doc,'calibre:series_index');
+                        const incoming={title,author,isbn:calibreIdentifier(doc),calibreUuid:calibreIdentity(doc),series:calibreMeta(doc,'calibre:series'),vol:vol&&Number.isFinite(parseFloat(vol))?String(parseFloat(vol)):'',pages:parseInt(calibreMeta(doc,'calibre:pages')||calibreMeta(doc,'pages'),10)||0,publisher:calibreText(doc,'publisher'),language:calibreText(doc,'language'),year:yearMatch?Number(yearMatch[0]):0};
+                        const matches=index.match(incoming);
+                        if(matches.length>1){ambiguous++;continue}
+                        if(matches.length&&!refresh){skipped++;continue}
+                        const coverEntry=coverPath(opf.name,doc,files),cover=coverEntry?await coverThumbnail(await coverEntry.blob()):'';
+                        if(matches.length){
+                            const existing=byId.get(matches[0]);
+                            if(!existing){skipped++;continue}
+                            // A személyes adatok (formátum, státusz, dátumok, értékelés, kedvenc, eredeti cím) nem módosulnak.
+                            const next={...existing};
+                            for(const [k,v] of Object.entries(incoming))if(v!==''&&v!==0)next[k]=v;
+                            if(cover)next.cover=cover;
+                            if(JSON.stringify(next)===JSON.stringify(existing)){skipped++;continue}
+                            books[books.findIndex(b=>String(b.id)===matches[0])]=next;byId.set(matches[0],next);index.add(next);pending.updated++;
+                        }else{
+                            const row={...incoming,id:allocateBookId(),originalTitle:'',year:incoming.year||new Date().getFullYear(),format:'ebook',status:'unread',purchaseDate:'',readingStart:'',readingEnd:'',rating:0,cover,fav:false};
+                            books.unshift(row);byId.set(String(row.id),row);index.add(row);pending.added++;
+                        }
+                        dirty++;
+                    }catch(err){failed++;console.warn(opf.name,err)}
+                    finally{document.getElementById('dbBusy').textContent='Calibre importálása… '+done+' / '+opfs.length+' · '+(added+updated+pending.added+pending.updated)+' könyv'}
+                    if(dirty>=60&&!await flush())break;
                 }
-            }
-            return '';
+                if(dirty&&!(await flush())){dirty=0}
+            }finally{unlockLibrary()}
+            alert('Calibre-import eredménye\n\nÚj könyvek: '+added+'\nFrissített: '+updated+'\nMár megvolt / változatlan: '+skipped+'\nBizonytalan egyezés, kihagyva: '+ambiguous+'\nHibás OPF: '+failed+'\nFeldolgozva: '+done+' / '+opfs.length+'\n\n'+(storageFailed?'A tárolási hiba miatt az import megállt. A fent jelzett sikeresen mentett könyvek megmaradtak.':'A felsorolt új és frissített könyvek mentése megtörtént.'));
+            triggerNav('books');
+        }
+        async function importCalibreZip(event){
+            const file=event.target.files?.[0];event.target.value='';
+            if(!file||libraryBusy||!libraryReady)return;
+            if(typeof JSZip==='undefined')return alert('A ZIP-kezelő nem töltődött be. Használd a közvetlen mappaimportot, vagy ellenőrizd az internetkapcsolatot.');
+            lockLibrary('ZIP megnyitása…');
+            try{
+                const zip=await JSZip.loadAsync(file);
+                const entries=Object.values(zip.files).filter(f=>!f.dir&&/\.(opf|jpg|jpeg|png|webp)$/i.test(f.name)).map(f=>({name:f.name,text:()=>f.async('text'),blob:async()=>new Blob([await f.async('uint8array')],{type:mimeFor(f.name)})}));
+                await processCalibre(entries);
+            }catch(e){console.error(e);alert('A ZIP importálása nem fejeződött be. Az addig sikeresen mentett könyvek megmaradtak.')}
+            finally{unlockLibrary()}
+        }
+        async function importCalibreFolder(event){
+            const files=Array.from(event.target.files||[]);event.target.value='';
+            if(!files.length||libraryBusy||!libraryReady)return;
+            try{await processCalibre(files.filter(f=>/\.(opf|jpg|jpeg|png|webp)$/i.test(f.name)).map(f=>({name:f.webkitRelativePath||f.name,text:()=>f.text(),blob:()=>f})))}
+            catch(e){console.error(e);alert('A mappa importálása nem fejeződött be. Az addig sikeresen mentett könyvek megmaradtak.')}
         }
 
-        async function importCalibreZip(event) {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (!file) return;
-            if (typeof JSZip === 'undefined') return alert('A ZIP-kezelő nem töltődött be. Ellenőrizd az internetkapcsolatot, majd frissítsd az alkalmazást.');
-            try {
-                const zip = await JSZip.loadAsync(file);
-                const opfFiles = Object.values(zip.files).filter(f => !f.dir && f.name.toLowerCase().endsWith('.opf'));
-                if (!opfFiles.length) return alert('Nem találtam OPF metaadatfájlt a ZIP-ben. A Calibre-ből a könyvek metaadatait is exportálni kell.');
-                const additions = [];
-                let skipped = 0;
-                for (const opfFile of opfFiles) {
-                    try {
-                        const xml = await opfFile.async('text');
-                        const doc = new DOMParser().parseFromString(xml, 'application/xml');
-                        if (doc.querySelector('parsererror')) continue;
-                        const title = calibreText(doc, 'title');
-                        const authors = Array.from(doc.getElementsByTagName('*'))
-                            .filter(el => el.localName === 'creator')
-                            .map(el => (el.textContent || '').trim()).filter(Boolean);
-                        const author = authors.join(', ');
-                        if (!title || !author) continue;
-                        const isbn = calibreIdentifier(doc);
-                        const series = calibreMeta(doc, 'calibre:series');
-                        const seriesIndex = calibreMeta(doc, 'calibre:series_index');
-                        const pagesRaw = calibreMeta(doc, 'calibre:pages') || calibreMeta(doc, 'pages');
-                        const pages = parseInt(pagesRaw, 10) || 0;
-                        const originalTitle = calibreMeta(doc, 'calibre:title_sort') === title ? '' : '';
-                        const publisher = calibreText(doc, 'publisher');
-                        const language = calibreText(doc, 'language');
-                        const date = calibreText(doc, 'date') || calibreText(doc, '出版日');
-                        const yearMatch = date.match(/(19|20)\d{2}/);
-                        const duplicate = books.some(b => {
-                            const existingIsbn = String(b.isbn || '').replace(/[^0-9X]/gi, '').toUpperCase();
-                            if (isbn && existingIsbn && isbn === existingIsbn) return true;
-                            return calibreNormalize(b.title) === calibreNormalize(title) &&
-                                calibreNormalize(b.author) === calibreNormalize(author);
-                        });
-                        if (duplicate) { skipped++; continue; }
-                        const cover = await calibreCoverData(zip, opfFile.name, doc);
-                        additions.push({
-                            id: Date.now() + additions.length + Math.floor(Math.random() * 1000),
-                            title,
-                            originalTitle,
-                            author,
-                            format: 'ebook',
-                            pages,
-                            year: yearMatch ? Number(yearMatch[0]) : new Date().getFullYear(),
-                            series,
-                            vol: seriesIndex ? String(parseFloat(seriesIndex)) : '',
-                            status: 'unread',
-                            purchaseDate: '',
-                            readingStart: '',
-                            readingEnd: '',
-                            rating: 0,
-                            cover,
-                            fav: false,
-                            isbn,
-                            publisher,
-                            language
-                        });
-                    } catch (bookError) {
-                        console.warn('Calibre OPF import skipped:', opfFile.name, bookError);
-                    }
-                }
-                if (!additions.length) {
-                    return alert(`Nem került be új könyv. Már szerepelt: ${skipped} db. Ellenőrizd, hogy a ZIP Calibre OPF-fájlokat tartalmaz-e.`);
-                }
-                // Validate storage before changing the live library; preserve every existing book.
-                const combined = [...additions, ...books];
-                try {
-                    localStorage.setItem('__calibre_import_test__', JSON.stringify(combined));
-                    localStorage.removeItem('__calibre_import_test__');
-                } catch (storageError) {
-                    return alert('Az import túl nagy lenne a böngésző tárhelyéhez (valószínűleg a borítók miatt). Nem változtattam a könyvtáradon.');
-                }
-                books = combined;
-                try {
-                    persist();
-                } catch (storageError) {
-                    books = books.slice(additions.length);
-                    return alert('Nem sikerült elmenteni az importot, mert betelt a böngésző tárhelye. A meglévő könyvtárat visszaállítottam.');
-                }
-                alert(`Calibre-import kész! 💖\\n\\nÚj könyvek: ${additions.length}\\nMár szerepelt, kihagyva: ${skipped}\\n\\nAz új könyvek „Olvasásra vár” állapotban kerültek be.`);
-                triggerNav('books');
-            } catch (error) {
-                console.error(error);
-                alert('Nem sikerült megnyitni a ZIP-fájlt. Ellenőrizd, hogy valódi Calibre-export ZIP-et választottál-e.');
-            }
-        }
-
-        function exportJSON() {
-            const payload = { books, readingGoals };
+        async function exportJSON() {
+            if(libraryBusy||!libraryReady)return;
+            lockLibrary('JSON mentés előkészítése…');
+            let payload;
+            try{payload=await LibraryDB.read()}catch(e){alert('A JSON-mentés nem sikerült.');unlockLibrary();return}
+            unlockLibrary();
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = 'az_en_konyvtaram_mentes.json';
-            a.click();
+            a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
         }
 
-        function importJSON(e) {
-            const file = e.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = ev => {
-                try {
-                    const data = JSON.parse(ev.target.result);
-                    if (Array.isArray(data)) {
-                        books = data;
-                    } else if (data && Array.isArray(data.books)) {
-                        books = data.books;
-                        if (data.readingGoals) readingGoals = data.readingGoals;
-                    } else {
-                        return alert('Hibás JSON formátum!');
-                    }
-                    persist(true);
-                    alert('Sikeres visszatöltés! 💖');
-                    triggerNav('books');
-                } catch {
-                    alert('Hibás JSON fájl!');
-                }
-            };
-            reader.readAsText(file);
+        async function importJSON(e){
+            const file=e.target.files?.[0];e.target.value='';
+            if(!file||libraryBusy||!libraryReady)return;
+            if(!confirm('A JSON visszatöltése lecseréli a jelenlegi könyvtárat. Biztosan a kiválasztott mentést szeretnéd visszaállítani?'))return;
+            lockLibrary('JSON visszatöltése…');
+            try{
+                const data=JSON.parse(await file.text());
+                const rows=LibraryDB.prepareRows(Array.isArray(data)?data:data?.books);
+                const goals=Array.isArray(data)?readingGoals:(data.readingGoals||readingGoals);
+                if(!goals||typeof goals!=='object'||Array.isArray(goals))throw Error('Érvénytelen olvasási célok.');
+                books=rows;readingGoals=goals;
+                if(await persist(true,true)){alert('Sikeres visszatöltés! 💖');triggerNav('books')}
+            }catch(err){console.error(err);alert('Nem sikerült visszatölteni a JSON-fájlt. A korábbi adatok megmaradtak.')}
+            finally{unlockLibrary()}
         }
+        initializeLibrary();
     </script>
 </body>
 </html>
