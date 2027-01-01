@@ -1715,7 +1715,28 @@ function renderStats(){
  $('statGenres').innerHTML=sum?Object.entries(s.genreCount).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,n])=>'<span class="genre-label">'+esc(k)+': '+Math.round(n/sum*100)+'%</span>').join(''):'<span style="font-size:12px">Ebben az évben még nincs rögzített olvasási adat.</span>'
 }
 $('statsClose').onclick=()=>{renderPage(returnFromStats);if(returnFromStats==='overview')renderOverview()};$('openPostcard').onclick=()=>openPostcard(postMonth,'stats',statsYear);
-const menuFns=[['🏠 Főoldal',showHomeShelf],['📚 Könyveim',()=>showBooksGrid()],['🔎 Keresés',search],['📖 Olvasó',()=>{if(selected)openBookOverview(selected.id);else renderPage('home')}],['📚 Sorozatok',series],['⭐ Kívánságlista',()=>bookList('Kívánságlista',books.filter(b=>b.status==='wishlist'))],['📊 Statisztika',()=>{}],['⚙ Beállítások',()=>openSettings()]];
+// A statisztika Olvasó gombja a valóban létező, megnyitható könyvhöz tér vissza.
+async function openReaderFromStats(){
+ const available=books.filter(b=>!b.demo&&b.status!=='wishlist');
+ const byId=id=>id==null?null:available.find(b=>String(b.id)===String(id)||sourceIdsForBook(b).includes(String(id)))||null;
+ let b=byId(data.currentReadingId);
+ if(b&&isBookRead(b))b=null;
+ if(!b){
+  const reading=available.filter(x=>x.status==='reading'&&!isBookRead(x));
+  reading.sort((a,b)=>(data.history?.[b.id]?.time||Date.parse(b.readingStart)||0)-(data.history?.[a.id]?.time||Date.parse(a.readingStart)||0));
+  b=reading[0]||null;
+ }
+ if(!b){
+  const recent=Object.entries(data.history||{}).sort((a,b)=>(b[1]?.time||0)-(a[1]?.time||0));
+  for(const [id] of recent){b=byId(id);if(b)break}
+ }
+ if(!b)b=byId(selected?.id);
+ if(!b){showBooksGrid();return}
+ selected=b;
+ if(!b.file){await openBookOverview(b.id);return}
+ await readChapter(readingPosition());
+}
+const menuFns=[['🏠 Főoldal',showHomeShelf],['📚 Könyveim',()=>showBooksGrid()],['🔎 Keresés',search],['📖 Olvasó',openReaderFromStats],['📚 Sorozatok',series],['⭐ Kívánságlista',()=>bookList('Kívánságlista',books.filter(b=>b.status==='wishlist'))],['📊 Statisztika',()=>{}],['⚙ Beállítások',()=>openSettings()]];
 menuFns.forEach(([n,f],i)=>{let b=document.createElement('button');b.textContent=n;if(i===6)b.className='active';b.onclick=f;$('statsMenu').append(b)});
 function monthData(i,year=postYear){const s=calcStats(i,year);return [['📚','Elolvasott könyvek',s.monthDone+' könyv'],['📖','Elolvasott oldalak',s.monthPages+' oldal'],['💗','Hónap kedvence',s.favourite],['🔥','Leghosszabb sorozat',s.monthBest+' nap'],['🌙','Kedvenc napszak',s.favoriteTime]]}
 function openPostcard(i,from=currentView==='postcard'?postcardReturn:currentView==='home'?'home':'stats',year=currentView==='postcard'?postYear:from==='stats'?statsYear:currentStatsYear()){postcardReturn=from;postMonth=i;postYear=year;dismiss();renderPage('postcard');if($('postCaption'))$('postCaption').textContent=MONTHS[i]+'i kuckózás veled 🐾';$('postTitle').textContent='✨ '+postYear+'. '+MONTHS[i]+'i olvasási képeslap ✨';$('postMonth').innerHTML=MONTHS.map((m,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+m+'</option>').join('');$('postRows').innerHTML=monthData(i).map(([icon,label,value])=>'<div class="post-row"><span>'+icon+'</span><div>'+label+'<b>'+esc(value)+'</b></div></div>').join('');$('postStatus').textContent=''}
