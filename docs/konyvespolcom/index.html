@@ -481,6 +481,61 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
  .rx-content:has(.rx-room-stage) .rx-feedback{grid-area:feedback}
 }
 
+
+/* Annual memory: compact responsive preview, with the PNG controls always near the title. */
+.rx-content:has(.rx-annual-card){
+ gap:8px;padding:clamp(7px,1.3dvh,14px) clamp(9px,2vw,22px) 12px;
+}
+.rx-content:has(.rx-annual-card) .rx-intro{padding:8px 12px}
+.rx-content:has(.rx-annual-card) .rx-intro h2{font-size:clamp(20px,2.4vw,27px);margin:0 0 4px}
+.rx-content:has(.rx-annual-card) .rx-intro p{margin:0}
+.rx-content:has(.rx-annual-card) .rx-export{gap:5px;font-size:12px}
+.rx-content:has(.rx-annual-card) .rx-export button{padding:7px 10px}
+.rx-content:has(.rx-annual-card) .rx-export .pink-btn{min-width:0}
+.rx-content:has(.rx-annual-card) .rx-feedback:empty{display:none}
+.rx-content:has(.rx-annual-card) .rx-annual-card{padding:clamp(9px,1.4vw,15px)}
+.rx-content:has(.rx-annual-card) .rx-annual-hero{gap:10px;align-items:center}
+.rx-content:has(.rx-annual-card) .rx-annual-hero>img{
+ width:auto;max-width:100%;height:auto;max-height:clamp(115px,30dvh,260px);
+ object-fit:contain;justify-self:center;background:transparent;
+}
+.rx-content:has(.rx-annual-card) .rx-annual-rows{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.rx-content:has(.rx-annual-card) .rx-annual-rows>div{padding:5px 7px;min-width:0}
+.rx-content:has(.rx-annual-card) .rx-annual-rows small{font-size:clamp(10px,1.1vw,12px);line-height:1.2;overflow-wrap:anywhere}
+.rx-content:has(.rx-annual-card) .rx-annual-rows strong{font-size:clamp(13px,1.3vw,17px);line-height:1.23}
+.rx-content:has(.rx-annual-card) .rx-annual-rows>div:nth-child(6){grid-column:span 2}
+.rx-content:has(.rx-annual-card) .rx-annual-card h3{margin:9px 0 5px;font-size:15px}
+.rx-content:has(.rx-annual-card) .rx-annual-card>p.note{margin:4px 0;font-size:12px}
+.rx-content:has(.rx-annual-card) .rx-annual-covers{
+ display:flex;flex-wrap:nowrap;align-items:flex-start;gap:6px;overflow-x:auto;overflow-y:hidden;
+ padding:3px 1px 5px;max-width:100%;overscroll-behavior-x:contain;
+}
+.rx-content:has(.rx-annual-card) .rx-cover-card{flex:0 0 82px;padding:4px;gap:3px}
+.rx-content:has(.rx-annual-card) .rx-cover-card b{font-size:11px;line-height:1.2}
+@media(min-width:760px) and (min-height:430px){
+ .rx-content:has(.rx-annual-card){
+   height:100%;min-height:0;max-width:1280px;grid-template-columns:minmax(0,1fr) auto;
+   grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"intro export" "card card" "feedback feedback";
+   align-items:stretch;
+ }
+ .rx-content:has(.rx-annual-card) .rx-intro{grid-area:intro}
+ .rx-content:has(.rx-annual-card) .rx-export{grid-area:export;align-self:center;justify-content:flex-end;max-width:100%}
+ .rx-content:has(.rx-annual-card) .rx-annual-card{grid-area:card;min-height:0;overflow:auto;overscroll-behavior:contain}
+ .rx-content:has(.rx-annual-card) .rx-annual-hero{grid-template-columns:minmax(0,.8fr) minmax(0,1.65fr)}
+ .rx-content:has(.rx-annual-card) .rx-annual-rows{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .rx-content:has(.rx-annual-card) .rx-annual-rows>div:nth-child(6){grid-column:span 1}
+ .rx-content:has(.rx-annual-card) .rx-annual-rows>div:last-child{grid-column:span 3}
+ .rx-content:has(.rx-annual-card) .rx-feedback{grid-area:feedback}
+}
+@media(max-width:759px),(max-height:429px){
+ .rx-content:has(.rx-annual-card){grid-template-areas:"intro" "export" "card" "feedback";grid-template-columns:minmax(0,1fr)}
+ .rx-content:has(.rx-annual-card) .rx-intro{grid-area:intro}
+ .rx-content:has(.rx-annual-card) .rx-export{grid-area:export}
+ .rx-content:has(.rx-annual-card) .rx-annual-card{grid-area:card}
+ .rx-content:has(.rx-annual-card) .rx-annual-hero{grid-template-columns:1fr}
+ .rx-content:has(.rx-annual-card) .rx-feedback{grid-area:feedback}
+}
+
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
