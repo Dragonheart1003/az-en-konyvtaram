@@ -658,11 +658,150 @@ el.innerHTML='<span class="cover-symbol">✦</span><strong class="cover-title">'
 el.onclick=()=>openTOC(book.id);scene.append(el)})}if(homeMode==='books'&&currentView==='home')renderBookGrid(true)}
 const KEY='konyvespolcom_polc_toc_proba_v1';
 const linkedSite=/^https?:$/.test(location.protocol)&&/\/konyvespolcom\/(?:index\.html)?$/.test(location.pathname);
-let linkedRows=null;
-function readLinkedRows(){
- if(!linkedSite)return null;
- try{const raw=JSON.parse(localStorage.getItem('myLibraryBooks'));return Array.isArray(raw)?raw.filter(x=>x&&x.id!=null&&typeof x==='object'):null}catch(e){return null}
+// Közös, helyi könyvtári adatbázis - mindkét alkalmazás ugyanazt használja.
+const LibraryDB = (() => {
+    const NAME='az_en_konyvtaram_catalog_v1', SIGNAL='az_en_konyvtaram_catalog_changed_v1';
+    let readyPromise, channel;
+    const subscribers=new Set();
+    function emitLocal(){for(const fn of subscribers){try{fn()}catch(e){console.warn(e)}}}
+    try{channel=new BroadcastChannel(SIGNAL);channel.onmessage=emitLocal}catch(e){}
+    window.addEventListener('storage',e=>{if(e.key===SIGNAL)emitLocal()});
+    function notify(){if(channel)channel.postMessage('changed');else try{localStorage.setItem(SIGNAL,String(Date.now())+Math.random())}catch(e){}}
+    function request(req){return new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error||Error('Adatbázishiba.'))})}
+    function txDone(tx){return new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('A mentés megszakadt.'));tx.onerror=()=>no(tx.error||Error('Adatbázishiba.'))})}
+    function equal(a,b){return a===b||(a!==null&&b!==null&&typeof a==='object'&&typeof b==='object'&&JSON.stringify(a)===JSON.stringify(b))}
+    function legacy(key,fallback){const s=localStorage.getItem(key);return s===null?fallback:JSON.parse(s)}
+    function prepareRows(rows){
+        if(!Array.isArray(rows)||rows.some(b=>!b||typeof b!=='object'||Array.isArray(b)))throw Error('Érvénytelen könyvlista.');
+        const used=new Set(rows.filter(b=>Number.isSafeInteger(Number(b.id))&&Number(b.id)>0).map(b=>String(Number(b.id))));
+        let next=Date.now(),seen=new Set();
+        return rows.map(b=>{
+            let id=Number(b.id);
+            if(!Number.isSafeInteger(id)||id<=0||seen.has(String(id))){
+                while(used.has(String(next))||seen.has(String(next)))next++;
+                id=next++;used.add(String(id));
+            }
+            seen.add(String(id));return {...b,id};
+        })
+    }
+    function ready(){
+        if(readyPromise)return readyPromise;
+        readyPromise=(async()=>{
+            if(!window.indexedDB)throw Error('Az IndexedDB nem érhető el.');
+            const db=await new Promise((ok,no)=>{
+                const r=indexedDB.open(NAME,1);
+                r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'key'});if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta')};
+                r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(Error('Zárd be a régi megnyitott alkalmazásablakokat.'));
+            });
+            db.onversionchange=()=>{db.close();readyPromise=null};
+            const tx=db.transaction(['books','meta'],'readwrite'),done=txDone(tx);done.catch(()=>{});
+            try{
+                const meta=tx.objectStore('meta'),st=tx.objectStore('books');
+                const state=await request(meta.get('state'));
+                if(!state){
+                    const rows=prepareRows(legacy('myLibraryBooks',[]));
+                    const goals=legacy('myReadingGoals',{});
+                    if(!goals||typeof goals!=='object'||Array.isArray(goals))throw Error('Érvénytelen olvasási célok.');
+                    for(let i=0;i<rows.length;i++)st.put({key:String(rows[i].id),order:i,row:rows[i]});
+                    meta.put({front:0,goals},'state');
+                }
+                await done;
+                return db;
+            }catch(e){try{tx.abort()}catch(_){};await done.catch(()=>{});db.close();throw e}
+        })().catch(e=>{readyPromise=null;throw e});
+        return readyPromise;
+    }
+    async function run(stores,mode,fn){
+        const db=await ready(),tx=db.transaction(stores,mode),done=txDone(tx);done.catch(()=>{});
+        try{const out=await fn(tx);await done;return out}catch(e){try{tx.abort()}catch(_){};await done.catch(()=>{});throw e}
+    }
+    async function read(){
+        return run(['books','meta'],'readonly',async tx=>{
+            const [records,state]=await Promise.all([request(tx.objectStore('books').getAll()),request(tx.objectStore('meta').get('state'))]);
+            return {books:records.sort((a,b)=>a.order-b.order).map(r=>r.row),readingGoals:state.goals||{}};
+        });
+    }
+    async function get(id){return run(['books'],'readonly',async tx=>(await request(tx.objectStore('books').get(String(id))))?.row||null)}
+    // Csak a megváltozott könyveket és mezőket írjuk, másik ablakból érkező adatot nem írunk felül.
+    async function apply(before,after,oldGoals,newGoals,replace=false){
+        const old=new Map(before.map(b=>[String(b.id),b])),now=new Map(after.map(b=>[String(b.id),b]));
+        const result=await run(['books','meta'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),meta=tx.objectStore('meta'),state=await request(meta.get('state'));
+            if(replace){
+                const rows=prepareRows(after);
+                st.clear();rows.forEach((b,i)=>st.put({key:String(b.id),order:i,row:b}));
+                state.front=0;state.goals={...newGoals};meta.put(state,'state');
+                return {books:rows,readingGoals:state.goals};
+            }
+            const result=new Map(after.map(b=>[String(b.id),b]));
+            const newRows=after.filter(b=>!old.has(String(b.id)));
+            let first=state.front-newRows.length;state.front=first;
+            for(const b of newRows){
+                const key=String(b.id);
+                if(await request(st.get(key)))throw Error('Ismétlődő könyvazonosító. Próbáld újra a mentést.');
+                st.add({key,order:first++,row:b});
+            }
+            for(const [key,a] of old){
+                const b=now.get(key);
+                if(!b){st.delete(key);continue}
+                const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>!equal(a[k],b[k]));
+                if(!keys.length)continue;
+                const current=await request(st.get(key));
+                if(!current){result.delete(key);continue}
+                const merged={...current.row};
+                for(const k of keys){if(Object.hasOwn(b,k))merged[k]=b[k];else delete merged[k]}
+                st.put({...current,row:merged});result.set(key,merged);
+            }
+            const goals={...(state.goals||{})};
+            for(const k of new Set([...Object.keys(oldGoals),...Object.keys(newGoals)])){
+                if(!equal(oldGoals[k],newGoals[k])){if(Object.hasOwn(newGoals,k))goals[k]=newGoals[k];else delete goals[k]}
+            }
+            state.goals=goals;meta.put(state,'state');
+            return {books:after.map(b=>result.get(String(b.id))).filter(Boolean),readingGoals:goals};
+        });
+        notify();return result;
+    }
+    async function update(id,fn){
+        const out=await run(['books'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),r=await request(st.get(String(id)));
+            if(!r)throw Error('A könyv már nem található a Könyvtárban.');
+            const value=fn({...r.row});if(!value)throw Error('A könyv nem módosítható.');
+            st.put({...r,row:value});return value;
+        });notify();return out;
+    }
+    async function removeExact(row){
+        await run(['books'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),r=await request(st.get(String(row.id)));
+            if(!r||!equal(r.row,row))throw Error('A könyv időközben változott. Nyisd meg újra.');
+            st.delete(r.key);
+        });notify();
+    }
+    async function restore(row){
+        const out=await run(['books','meta'],'readwrite',async tx=>{
+            const st=tx.objectStore('books'),meta=tx.objectStore('meta'),state=await request(meta.get('state'));
+            const key=String(row.id),r=await request(st.get(key));
+            if(r){if(r.row.title!==row.title||r.row.author!==row.author)throw Error('Ezt az azonosítót másik könyv használja.');return r.row}
+            state.front--;st.add({key,order:state.front,row});meta.put(state,'state');return row;
+        });notify();return out;
+    }
+    return {ready,read,get,apply,update,removeExact,restore,prepareRows,subscribe(fn){subscribers.add(fn);return()=>subscribers.delete(fn)}};
+})();
+
+let linkedRows=null,linkedRefreshGeneration=0;
+function replaceLinkedRow(row){
+ if(linkedRows)linkedRows=linkedRows.map(x=>String(x.id)===String(row.id)?row:x);
 }
+async function refreshLinkedRows(){
+ if(!linkedSite)return;
+ const generation=++linkedRefreshGeneration;
+ try{
+  const snapshot=await LibraryDB.read();
+  if(generation!==linkedRefreshGeneration)return;
+  linkedRows=snapshot.books;mergeCatalog();
+ }catch(e){console.warn('Könyvtár betöltése:',e);statusText('A Könyvtár nem érhető el. A helyi olvasási adatok megmaradtak.')}
+}
+LibraryDB.subscribe(refreshLinkedRows);
+
 function linkedNorm(x){return String(x||'').toLocaleLowerCase('hu').normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]/g,'')}
 function bookISBN(value){const x=String(value||'').replace(/^urn:isbn:/i,'').replace(/[^0-9X]/gi,'').toUpperCase();return /^(?:[0-9]{13}|[0-9]{9}[0-9X])$/.test(x)?x:''}
 function titleAuthorKeys(b){const a=linkedNorm(b.author);return a?[...new Set([b.title,b.originalTitle].map(linkedNorm).filter(Boolean).map(t=>t+'|'+a))]:[]}
@@ -678,22 +817,22 @@ function createCatalogIndex(list){
  }
  return {find,add}
 }
-function writeLinkedStatus(b,mode,rating,finishDate=dayKey(),quiet=false){
+async function writeLinkedStatus(b,mode,rating,finishDate=dayKey(),quiet=false){
  if(!linkedSite||b?.demo||b?.linkedLibraryId==null)return false;
  try{
-  const raw=JSON.parse(localStorage.getItem('myLibraryBooks'));
-  if(!Array.isArray(raw))return false;
-  const matches=raw.filter(x=>x&&String(x.id)===String(b.linkedLibraryId)),target=matches[0];
-  if(matches.length!==1||!target||target.status==='wishlist')return false;
   const today=dayKey();
-  if(mode==='reading'&&target.status!=='read'&&target.status!=='reading'){target.status='reading';target.readingStart=target.readingStart||today;target.readingEnd=''}
-  if(mode==='read'){const date=statsDate(finishDate);if(!date||date>today)return false;target.status='read';target.readingEnd=date;if(statsDate(target.readingStart)>date)target.readingStart='';if(!target.readingStart&&date===today)target.readingStart=today}
-  if(mode==='undo'&&target.status==='read'){target.status='reading';target.readingStart=target.readingStart||today;target.readingEnd=''}
-  if(mode==='rating'&&Number.isInteger(rating)&&rating>=1&&rating<=5)target.rating=rating;
-  localStorage.setItem('myLibraryBooks',JSON.stringify(raw));
+  const target=await LibraryDB.update(b.linkedLibraryId,t=>{
+   if(t.status==='wishlist')throw Error('Kívánságlistás könyv.');
+   if(mode==='reading'&&t.status!=='read'&&t.status!=='reading'){t.status='reading';t.readingStart=t.readingStart||today;t.readingEnd=''}
+   if(mode==='read'){const date=statsDate(finishDate);if(!date||date>today)throw Error('Érvénytelen dátum.');t.status='read';t.readingEnd=date;if(statsDate(t.readingStart)>date)t.readingStart='';if(!t.readingStart&&date===today)t.readingStart=today}
+   if(mode==='undo'&&t.status==='read'){t.status='reading';t.readingStart=t.readingStart||today;t.readingEnd=''}
+   if(mode==='rating'&&Number.isInteger(rating)&&rating>=1&&rating<=5)t.rating=rating;
+   return t
+  });
+  linkedRefreshGeneration++;replaceLinkedRow(target);
   Object.assign(b,{status:target.status,readingStart:target.readingStart||'',readingEnd:target.readingEnd||'',rating:target.rating||0});
   const local=books.find(x=>x.id===b.id);if(local&&local!==b)Object.assign(local,{status:b.status,readingStart:b.readingStart,readingEnd:b.readingEnd,rating:b.rating});
-  linkedRows=raw;return true;
+  return true;
  }catch(e){if(!quiet)statusText('A Könyvtár frissítése nem sikerült. Az olvasási adatok a Könyvespolcon maradnak.');return false}
 }
 // A beszerzési formátum és az olvasófájl típusa két külön adat.
@@ -718,22 +857,14 @@ function resolveOwnershipBook(b){
  if(!b)return null;
  return books.find(x=>x.id===b.id)||books.find(x=>b.linkedLibraryId!=null&&x.linkedLibraryId===b.linkedLibraryId)||books.find(x=>x.folderSourceId===b.id||(b.folderSourceId&&x.folderSourceId===b.folderSourceId))||null
 }
-function setBookOwnershipFormat(b,format){
+async function setBookOwnershipFormat(b,format){
  b=resolveOwnershipBook(b);
  if(!b||!['ebook','print'].includes(format))return {ok:false,message:'A könyv nem található, vagy nincs kiválasztva formátum.'};
  if(b.linkedLibraryId!=null){
   if(!linkedSite)return {ok:false,message:'A Könyvtár most nem érhető el.'};
   try{
-   const raw=JSON.parse(localStorage.getItem('myLibraryBooks'));
-   if(!Array.isArray(raw))return {ok:false,message:'A Könyvtár adatai nem érhetők el.'};
-   const target=raw.find(x=>x&&String(x.id)===String(b.linkedLibraryId));
-   if(!target)return {ok:false,message:'Ez a könyv már nem található a Könyvtárban.'};
-   // A könyvtári formátumot mentjük, nem a fájl tényleges típusát.
-   target.format=format;
-   localStorage.setItem('myLibraryBooks',JSON.stringify(raw));
-   const saved=JSON.parse(localStorage.getItem('myLibraryBooks'));
-   if(saved?.find(x=>x&&String(x.id)===String(b.linkedLibraryId))?.format!==format)throw Error('Ellenőrzési hiba');
-   linkedRows=saved;b.libraryFormat=format;
+   const target=await LibraryDB.update(b.linkedLibraryId,t=>({...t,format}));
+   linkedRefreshGeneration++;replaceLinkedRow(target);b.libraryFormat=format;
    if(selected?.id===b.id)selected=b;
    return {ok:true,book:b,format,message:'✓ Mentve mindkét alkalmazásban.'}
   }catch(e){return {ok:false,message:'A Könyvtárban a mentés nem sikerült. Ellenőrizd a böngésző tárhelyét.'}}
@@ -752,9 +883,12 @@ function editBookOwnershipFormat(){
  const b=resolveOwnershipBook(selected)||selected,current=bookOwnershipFormat(b);
  show('Formátum szerkesztése','<p><b>'+esc(b.title)+'</b></p><label for="ownershipFormatSelect">A könyv formátuma</label><select id="ownershipFormatSelect"><option value="" disabled>Válassz formátumot</option><option value="ebook">📱 E-book (EPUB / PDF)</option><option value="print">📖 Nyomtatott könyv</option></select><p class="note">'+(b.linkedLibraryId!=null?'A Könyvtárban is frissül.':'A Könyvespolcon lesz elmentve.')+' A csatolt olvasófájl típusa ettől független.</p><button type="button" id="saveOwnershipFormat" class="chip pink">💾 Mentés</button><div id="ownershipFormatMessage" class="note" role="status"></div>');
  $('ownershipFormatSelect').value=current;
- $('saveOwnershipFormat').onclick=()=>{
+ $('saveOwnershipFormat').onclick=async()=>{
   const existing=resolveOwnershipBook(b);
-  const result=setBookOwnershipFormat(existing,$('ownershipFormatSelect').value);
+  $('saveOwnershipFormat').disabled=true;
+  const result=await setBookOwnershipFormat(existing,$('ownershipFormatSelect').value);
+  if(!$('saveOwnershipFormat'))return;
+  $('saveOwnershipFormat').disabled=false;
   if(!result.ok){$('ownershipFormatMessage').textContent=result.message;return}
   dismiss();
   if(currentView==='bookdetail'&&(selected?.id===b.id||selected?.id===result.book.id)){
@@ -800,12 +934,6 @@ function visibleCatalog(real){
  if(changed)ownSave();
  return visible
 }
-function readRawLibraryForTrash(){
- if(!linkedSite)throw Error('A Könyvtár most nem érhető el.');
- const raw=JSON.parse(localStorage.getItem('myLibraryBooks')||'[]');
- if(!Array.isArray(raw))throw Error('A Könyvtár adatai nem olvashatók.');
- return raw
-}
 function saveRemovedList(next){
  const previous=data.removedBooks;data.removedBooks=next;
  if(!ownSave()){data.removedBooks=previous;throw Error('A Lomtár mentése nem sikerült. A korábbi adatok megmaradtak.')}
@@ -825,23 +953,18 @@ async function removeCatalogBook(requested,both=false){
  if(removedEntryForBook(b))throw Error('A könyv már a Lomtárban van.');
  if(both&&b.linkedLibraryId==null)throw Error('Ez a könyv nincs összekapcsolva a Könyvtárral.');
  const key=mkID(),linkedId=b.linkedLibraryId==null?null:String(b.linkedLibraryId),record={key,ids:sourceIdsForBook(b),title:b.title,author:b.author||'',linkedId,both:!!both,removedAt:new Date().toISOString(),completion:b.status==='read'&&statsDate(b.readingEnd)?{date:statsDate(b.readingEnd),title:b.title,genre:b.genre||'Egyéb'}:null};
- let nextLibrary=null,trashSaved=false;
+ let original=null,trashSaved=false;
  if(both){
-  const before=readRawLibraryForTrash(),position=before.findIndex(x=>x&&String(x.id)===linkedId),original=before[position];
+  original=await LibraryDB.get(linkedId);
   if(!original)throw Error('A könyv már nem található a Könyvtárban.');
-  if(before.filter(x=>x&&String(x.id)===linkedId).length!==1)throw Error('A Könyvtárban ismétlődő könyvazonosító van. Nem törlök bizonytalan egyezést.');
-  // A teljes eredeti rekord az IndexedDB-ben marad, de nem foglal kétszeres helyet a localStorage-ban.
   readerDB=readerDB||await getReaderDB();
-  await dbPut({id:TRASH_PREFIX+key,kind:'libraryTrash',libraryRow:original,position});
+  await dbPut({id:TRASH_PREFIX+key,kind:'libraryTrash',libraryRow:original,position:0});
   trashSaved=true;
-  const latest=readRawLibraryForTrash(),target=latest.find(x=>x&&String(x.id)===linkedId);
-  if(!target||latest.filter(x=>x&&String(x.id)===linkedId).length!==1||JSON.stringify(target)!==JSON.stringify(original)){await clearTrashLibraryRecord(key);throw Error('A Könyvtárban időközben változott a könyv. Nyisd meg újra az adatlapját.')}
-  nextLibrary=latest.filter(x=>!x||String(x.id)!==linkedId)
  }
  let previous;
  try{
   previous=saveRemovedList([...(data.removedBooks||[]),record]);
-  if(both)localStorage.setItem('myLibraryBooks',JSON.stringify(nextLibrary))
+  if(both){await LibraryDB.removeExact(original);linkedRefreshGeneration++;if(linkedRows)linkedRows=linkedRows.filter(x=>String(x.id)!==linkedId)}
  }catch(err){
   if(previous){data.removedBooks=previous;if(!ownSave())throw Error('A könyvtári törlés nem történt meg. A Lomtár állapotát ellenőrizd a Beállításokban.')}
   if(trashSaved)await clearTrashLibraryRecord(key);
@@ -854,23 +977,15 @@ async function removeCatalogBook(requested,both=false){
 async function restoreCatalogBook(key){
  const item=(data.removedBooks||[]).find(x=>x.key===key);
  if(!item)throw Error('A könyv már nincs a Lomtárban.');
- let nextLibrary=null;
+ let restoreRow=null;
  if(item.both){
   const saved=await trashLibraryRecord(key);
   if(!saved||saved.kind!=='libraryTrash'||!saved.libraryRow||String(saved.libraryRow.id)!==item.linkedId)throw Error('A törölt könyv könyvtári mentése nem érhető el. A könyvtári JSON-mentésedből állítható vissza.');
-  const raw=readRawLibraryForTrash(),existing=raw.find(x=>x&&String(x.id)===item.linkedId);
-  if(existing){
-   if(raw.filter(x=>x&&String(x.id)===item.linkedId).length!==1)throw Error('Ismétlődő könyvazonosító van a Könyvtárban. Nem módosítom a meglévő adatokat.');
-   if(linkedNorm(existing.title)!==linkedNorm(saved.libraryRow.title)||linkedNorm(existing.author)!==linkedNorm(saved.libraryRow.author))throw Error('A Könyvtárban már más könyv használja ezt az azonosítót. Nem írom felül.')
-   // If the book was independently restored, preserve the current version.
-  }else{
-   nextLibrary=raw.slice();const pos=Number(saved.position);
-   nextLibrary.splice(Number.isInteger(pos)?Math.max(0,Math.min(pos,raw.length)):0,0,saved.libraryRow)
-  }
+  restoreRow=saved.libraryRow;
  }
  const previous=saveRemovedList(data.removedBooks.filter(x=>x.key!==key));
- try{if(nextLibrary)localStorage.setItem('myLibraryBooks',JSON.stringify(nextLibrary))}
- catch(err){data.removedBooks=previous;if(!ownSave())throw Error('A Könyvtárba nem sikerült visszaállítani a könyvet. A Lomtár állapotát ellenőrizd a Beállításokban.');throw Error('A Könyvtárba nem fért vissza a könyv. A Lomtárban maradt.')}
+ try{if(restoreRow){const row=await LibraryDB.restore(restoreRow);linkedRefreshGeneration++;if(linkedRows&&!linkedRows.some(x=>String(x.id)===String(row.id)))linkedRows.unshift(row)}}
+ catch(err){data.removedBooks=previous;if(!ownSave())throw Error('A Könyvtárba nem sikerült visszaállítani a könyvet. A Lomtár állapotát ellenőrizd a Beállításokban.');throw Error('A Könyvtárba nem sikerült visszaállítani a könyvet. A Lomtárban maradt.')}
  mergeCatalog();
  if(item.both)await clearTrashLibraryRecord(key);
  return item
@@ -909,7 +1024,7 @@ function openRemovedBooks(message=''){
 
 function offerLinkedRating(b){
  show('Értékeld a könyvet!','<p>'+esc(b.title)+'</p><p class="note">Az értékelés a Könyvtáradba kerül.</p>'+[1,2,3,4,5].map(n=>'<button class="chip" data-linked-rating="'+n+'">'+('⭐'.repeat(n))+' ('+n+')</button>').join('')+'<button class="chip pink" id="skipLinkedRating">Most nem</button>');
- $('body').querySelectorAll('[data-linked-rating]').forEach(x=>x.onclick=()=>{if(writeLinkedStatus(b,'rating',Number(x.dataset.linkedRating)))dismiss()});
+ $('body').querySelectorAll('[data-linked-rating]').forEach(x=>x.onclick=async()=>{if(await writeLinkedStatus(b,'rating',Number(x.dataset.linkedRating)))dismiss()});
  $('skipLinkedRating').onclick=dismiss;
 }
 let data={favs:[],history:{},font:18,theme:'sepia',customCategories:[],categoryAssignments:{},bookFormats:{},removedBooks:[]};
@@ -1075,7 +1190,7 @@ function bookCompletionDate(b){
  return b.linkedLibraryId!=null?(catalog||local):(local||catalog)
 }
 function localizedCompletionDate(value){return value?value.replace(/-/g,'. ')+'.':'Nincs megadva'}
-function markBookRead(requested,read=true,finishDate=dayKey()){
+async function markBookRead(requested,read=true,finishDate=dayKey()){
  const b=resolveOwnershipBook(requested)||null;
  if(!b||b.status==='wishlist')return {ok:false,message:'A könyv nem található a Könyvespolcon.'};
  const date=statsDate(finishDate);
@@ -1087,7 +1202,7 @@ function markBookRead(requested,read=true,finishDate=dayKey()){
  const rollback=()=>{data[key]=beforeFinished;data.unfinished=beforeUnfinished;data.currentReadingId=beforeCurrent};
  if(!ownSave()){rollback();return {ok:false,message:'Nem sikerült menteni az olvasási állapotot.'}}
  const linked=b.linkedLibraryId!=null;
- if(linked&&!writeLinkedStatus(b,read?'read':'undo',undefined,date,true)){rollback();ownSave();return {ok:false,message:'A Könyvtár frissítése nem sikerült. A korábbi állapotot megtartottam.'}}
+ if(linked&&!await writeLinkedStatus(b,read?'read':'undo',undefined,date,true)){rollback();ownSave();return {ok:false,message:'A Könyvtár frissítése nem sikerült. A korábbi állapotot megtartottam.'}}
  if(!linked){b.status=read?'read':'reading';b.readingEnd=read?date:'';if(read&&statsDate(b.readingStart)>date)b.readingStart=''}
  if(selected?.id===b.id)Object.assign(selected,{status:b.status,readingEnd:b.readingEnd,readingStart:b.readingStart});
  renderShelfSlots();
@@ -1100,10 +1215,13 @@ function editReadingDate(requested=selected,fromReader=false){
  if(!b)return;
  const existing=bookCompletionDate(b),already=isBookRead(b),today=dayKey();
  show(already?'Kiolvasás dátumának szerkesztése':'Könyv befejezése','<p><b>'+esc(b.title)+'</b></p><label for="readingDateInput">Mikor olvastad ki a könyvet?</label><input id="readingDateInput" type="date" max="'+today+'" value="'+esc(existing||today)+'" required><p class="note">A könyv a kiválasztott dátum évének olvasási kihívásába kerül. Korábbi dátumot is megadhatsz.'+(b.linkedLibraryId!=null?' A Könyvtárban is frissül.':'')+'</p><button id="saveReadingDate" class="chip pink" type="button">💾 Mentés olvasottként</button>'+(already?'<button id="undoReadingDate" class="chip" type="button">↶ Olvasott jelölés visszavonása</button>':'')+'<div id="readingDateMessage" role="status" class="note"></div>');
- const finish=(read)=>{
+ const finish=async(read)=>{
   if(read&&(!$('readingDateInput').value||!$('readingDateInput').checkValidity())){$('readingDateMessage').textContent='Adj meg érvényes, nem jövőbeli dátumot.';return}
   if(read&&statsDate(b.readingStart)>$('readingDateInput').value&&!confirm('A rögzített olvasáskezdés későbbi, mint a kiválasztott befejezési dátum. A kezdődátumot ezért üresen hagyjuk. Folytatod?'))return;
-  const result=markBookRead(b,read,$('readingDateInput').value);
+  $('saveReadingDate').disabled=true;if($('undoReadingDate'))$('undoReadingDate').disabled=true;
+  const result=await markBookRead(b,read,$('readingDateInput').value);
+  if(!$('saveReadingDate'))return;
+  $('saveReadingDate').disabled=false;if($('undoReadingDate'))$('undoReadingDate').disabled=false;
   if(!result.ok){$('readingDateMessage').textContent=result.message;return}
   dismiss();
   if(fromReader&&currentView==='reader'){renderPage('overview');renderOverview()}
@@ -1310,12 +1428,11 @@ function showTOC(from='overview'){if(!selected)return;tocReturn=from;renderPage(
 function renderTOC(){const list=$('chapterList');list.replaceChildren();let entries=activeDoc?.bookId===selected.id?activeDoc.toc:selected.demo?chapters.map((n,i)=>({title:(i+1)+'. Fejezet – '+n,index:i})):[];if(!entries.length){let p=document.createElement('p');p.textContent='Töltsd be a könyv EPUB/PDF fájlját a fejezetekhez.';list.append(p)}for(const [i,x] of entries.entries()){const btn=document.createElement('button');btn.className='chapter';btn.innerHTML='<span>'+esc(x.title)+'</span><span class="arr">▶</span>';btn.onclick=()=>readChapter(x.index);list.append(btn)}let h=data.history[selected.id];$('resumeInfo').textContent=h?new Date(h.time).toLocaleDateString('hu-HU',{month:'short',day:'numeric'})+' – '+(readingPosition()+1)+'. oldal':'Még nincs olvasási előzmény'}
 $('tocClose').onclick=()=>{if(tocReturn==='reader')readChapter(readingPosition());else{renderPage('overview');renderOverview()}};$('resumeBtn').onclick=()=>readChapter(readingPosition());
 function readerTheme(){const theme={sepia:['#f6efd9','#30251a'],light:['#fcfaf3','#24251e'],night:['#202827','#f0eadc']}[data.theme]||['#f6efd9','#30251a'];$('reader').style.background=theme[0];$('reader').style.color=theme[1];$('readerBody').style.fontSize=data.font+'px';$('nightToggle').textContent=data.theme==='night'?'☀️':'🌙'}
-async function readChapter(i){if(!selected)return;const b=selected;if(!b.file&&!b.demo){chooseBookFormat();return}dismiss();selectionText='';renderPage('reader');$('readerTitle').textContent=b.title;$('readerBody').innerHTML='<p>Könyv betöltése…</p>';$('next').disabled=true;$('prev').disabled=true;readerTheme();let token=++renderToken;try{const doc=await ensureContent(b);if(token!==renderToken||selected!==b||currentView!=='reader')return;activeDoc=doc;chapter=Math.max(0,Math.min(doc.count-1,Number(i)||0));data.positions[b.id]=chapter;data.history[b.id]={chapter,time:Date.now()};if(!b.demo){if(b.linkedLibraryId!=null&&!['reading','read','wishlist'].includes(b.status))writeLinkedStatus(b,'reading');data.currentReadingId=b.id;let d=logDay();d.visits[b.id+':'+chapter]={book:b.id,genre:b.genre||'Egyéb',title:b.title}}ownSave();$('readerPageLabel').textContent=(chapter+1)+' / '+doc.count+'. oldal';$('pageSlide').max=doc.count-1;$('pageSlide').value=chapter;$('readerMark').textContent='🔖';$('readerMark').title='Könyvjelző: '+currentMark().name;$('prev').disabled=chapter===0;$('next').disabled=false;$('next').textContent=chapter===doc.count-1?(isBookRead(b)?'✓ Olvasott':'✓ Befejeztem'):'Következő oldal ▶';$('readerBody').scrollTop=0;if(doc.kind==='pdf'){await loadPdfPage(doc,chapter,$('readerBody'),token)}else{let p=doc.pages[chapter];$('readerBody').innerHTML='<h1>'+esc(p.title)+'</h1>'+p.text.split(/\n\s*\n/).map(x=>'<p>'+esc(x)+'</p>').join('')+(doc.kind==='demo'?'<p style="font-size:.7em;opacity:.7">Próbaszöveg – nem a könyv eredeti szövege.</p>':'')}if(token!==renderToken)return;const wm=document.createElement('div');wm.className='reader-water piece';wm.id='readerWatermark';$('readerBody').append(wm);readerCompanion();}catch(e){if(token===renderToken)$('readerBody').innerHTML='<p>'+esc(e.message)+'</p>'}}
+async function readChapter(i){if(!selected)return;const b=selected;if(!b.file&&!b.demo){chooseBookFormat();return}dismiss();selectionText='';renderPage('reader');$('readerTitle').textContent=b.title;$('readerBody').innerHTML='<p>Könyv betöltése…</p>';$('next').disabled=true;$('prev').disabled=true;readerTheme();let token=++renderToken;try{const doc=await ensureContent(b);if(token!==renderToken||selected!==b||currentView!=='reader')return;activeDoc=doc;chapter=Math.max(0,Math.min(doc.count-1,Number(i)||0));data.positions[b.id]=chapter;data.history[b.id]={chapter,time:Date.now()};if(!b.demo){if(b.linkedLibraryId!=null&&!['reading','read','wishlist'].includes(b.status))await writeLinkedStatus(b,'reading');if(token!==renderToken||selected!==b||currentView!=='reader')return;data.currentReadingId=b.id;let d=logDay();d.visits[b.id+':'+chapter]={book:b.id,genre:b.genre||'Egyéb',title:b.title}}ownSave();$('readerPageLabel').textContent=(chapter+1)+' / '+doc.count+'. oldal';$('pageSlide').max=doc.count-1;$('pageSlide').value=chapter;$('readerMark').textContent='🔖';$('readerMark').title='Könyvjelző: '+currentMark().name;$('prev').disabled=chapter===0;$('next').disabled=false;$('next').textContent=chapter===doc.count-1?(isBookRead(b)?'✓ Olvasott':'✓ Befejeztem'):'Következő oldal ▶';$('readerBody').scrollTop=0;if(doc.kind==='pdf'){await loadPdfPage(doc,chapter,$('readerBody'),token)}else{let p=doc.pages[chapter];$('readerBody').innerHTML='<h1>'+esc(p.title)+'</h1>'+p.text.split(/\n\s*\n/).map(x=>'<p>'+esc(x)+'</p>').join('')+(doc.kind==='demo'?'<p style="font-size:.7em;opacity:.7">Próbaszöveg – nem a könyv eredeti szövege.</p>':'')}if(token!==renderToken)return;const wm=document.createElement('div');wm.className='reader-water piece';wm.id='readerWatermark';$('readerBody').append(wm);readerCompanion();}catch(e){if(token===renderToken)$('readerBody').innerHTML='<p>'+esc(e.message)+'</p>'}}
 $('readerBack').onclick=()=>{renderPage('overview');renderOverview()};$('readerClose').onclick=()=>renderPage('home');$('readerTOC').onclick=()=>showTOC('reader');$('readerMark').onclick=chooseMark;$('readerCharacters').onclick=()=>openNotebook('Szereplő');$('readerTerms').onclick=()=>openNotebook('Fogalom');$('readerNotebook').onclick=()=>openNotebook('Jegyzet');$('readerQuote').onclick=()=>openNotebook('Idézet',selectionText);$('prev').onclick=()=>readChapter(chapter-1);$('next').onclick=()=>{if(activeDoc?.bookId===selected?.id&&chapter===activeDoc.count-1){editReadingDate(selected,true)}else readChapter(chapter+1)};$('pageSlide').onchange=e=>readChapter(+e.target.value);$('fontUp').onclick=()=>{data.font=Math.min(32,data.font+2);ownSave();readerTheme()};$('fontDown').onclick=()=>{data.font=Math.max(12,data.font-2);ownSave();readerTheme()};$('nightToggle').onclick=()=>{data.theme=data.theme==='night'?'sepia':'night';ownSave();readerTheme()};
 // Read-only library metadata plus independent reader files stored in the existing reader database.
 const origNormalize=normalizeBook;
 function mergeCatalog(){
- linkedRows=readLinkedRows();
  const live=linkedRows===null?[]:linkedRows.map((raw,i)=>{const b=origNormalize(raw,i);return b&&{...b,libraryFormat:normalizeOwnershipFormat(raw.format)||normalizeOwnershipFormat(raw.libraryFormat),linkedLibraryId:String(raw.id),rating:Number(raw.rating)||0,readingEnd:raw.readingEnd||''}}).filter(Boolean);
  const liveById=new Map(live.map(b=>[b.id,b])),savedById=new Map(metaBooks.map(b=>[b.id,b]));
  let real=live.map(b=>{const old=savedById.get(b.id)||{};const {linkedLibraryId:ignored,file:oldFile,...copy}=old;return {...copy,...b,cover:b.cover||safeCover(old.cover)||'',description:b.description||old.description||'',pages:b.pages||old.pages||0,tags:uniqueTags([...tagList(old.tags),...tagList(b.tags)])}});
@@ -1335,7 +1452,7 @@ function mergeCatalog(){
    real[p]=update;idx.add(update,p)
   }else{if(f.folderBacked)assignedFolder.add(real.length);add({...f,folderSourceId:f.folderBacked?f.id:undefined,folderFile:!!f.folderBacked&&!!f.file})}
  }
- allCatalogBooks=real.length||linkedRows!==null?real:demoBooks.slice();books=visibleCatalog(allCatalogBooks);libraryLoaded=real.length>0||linkedRows!==null;renderShelfSlots();
+ allCatalogBooks=real.length||linkedRows!==null||linkedSite?real:demoBooks.slice();books=visibleCatalog(allCatalogBooks);libraryLoaded=real.length>0||linkedRows!==null;renderShelfSlots();
  if(selected){const next=books.find(b=>b.id===selected.id);if(next){if(currentView==='reader'){Object.assign(selected,{status:next.status,readingStart:next.readingStart,readingEnd:next.readingEnd,rating:next.rating,linkedLibraryId:next.linkedLibraryId})}else if(currentView==='bookdetail'){selected=next;renderBookDetail()}else if(currentView==='overview'){selected=next;$('finishBook').textContent=isBookRead(selected)?'📅 Olvasott · dátum':'✓ Befejeztem';$('finishBook').title=isBookRead(selected)?'Kiolvasva: '+localizedCompletionDate(bookCompletionDate(selected)):'Befejezés dátumának kiválasztása';$('previewText').textContent=selected.file?'A könyv olvasásra kész.':selected.demo?'Ez egy próbakönyv.':'Válaszd ki újra a könyvmappát vagy csatolj könyvfájlt.'}}}
  if(selected&&removedEntryForBook(selected)){if(['reader','overview','bookdetail','toc'].includes(currentView))renderPage('home');selected=books[0]||null;activeDoc=null;detailLoadToken++;bookLoadToken++}
  if(currentView==='stats')renderStats();
@@ -1641,7 +1758,7 @@ async function restoreReaderBackup(v){await readerStartup;await detailStartup;co
 function openBackupRestore(){show('Visszaállítás JSON fájlból','<p>Válaszd ki Az én könyvespolcom korábbi JSON-mentését. A beállítások, jegyzetek és olvasási adatok a mentett állapotra váltanak. A meglévő EPUB/PDF fájlokat nem törlöm.</p><input type="file" id="backupRestoreFile" accept=".json,application/json"><div class="note" role="status" id="backupRestoreStatus"></div>');
  $('backupRestoreFile').onchange=async e=>{const input=e.target,file=input.files?.[0],status=$('backupRestoreStatus');if(!file)return;input.disabled=true;try{if(file.size>300*1024*1024)throw Error('Túl nagy JSON-fájl.');status.textContent='Mentés ellenőrzése…';const v=parseReaderBackup(await file.text());if(!confirm('Visszaállítod a mentett olvasási adatokat és beállításokat? A jelenlegi értékek helyére a mentés adatai kerülnek.')){status.textContent='Visszaállítás megszakítva.';return}status.textContent='Visszaállítás folyamatban…';await restoreReaderBackup(v)}catch(err){status.textContent='A visszaállítás nem fejeződött be: '+err.message}finally{input.value='';input.disabled=false}}
 }
-function openSettings(){settings();const trashOption=document.createElement('button');trashOption.className='chip';trashOption.textContent='🗑 Lomtár ('+(data.removedBooks||[]).length+')';trashOption.onclick=()=>openRemovedBooks();$('body').prepend(trashOption);const folderOption=document.createElement('button');folderOption.className='chip';folderOption.textContent='📁 Könyvmappa kiválasztása / frissítése';folderOption.onclick=()=>openFolderMenu();$('body').prepend(folderOption);const metaOption=document.createElement('button');metaOption.className='chip';metaOption.textContent='📥 Calibre fülszövegek / OPF ZIP betöltése';metaOption.onclick=chooseCalibreMetadata;$('body').prepend(metaOption);const libraryOption=document.createElement('button');libraryOption.className='chip';libraryOption.textContent='📚 Könyvtár webcímének beállítása';libraryOption.onclick=linkedSite?()=>statusText('A Könyvtár és a Könyvespolc már össze van kapcsolva. A főoldali Könyvtár gombbal visszaléphetsz.'):libraryLinkDialog;$('body').prepend(libraryOption);const restoreOption=document.createElement('button');restoreOption.className='chip';restoreOption.textContent='📂 Visszaállítás JSON fájlból';restoreOption.onclick=openBackupRestore;$('body').prepend(restoreOption);const backupOption=document.createElement('button');backupOption.className='chip pink';backupOption.textContent='💾 Mentés JSON';backupOption.onclick=openBackupExport;$('body').prepend(backupOption);const b=document.createElement('button');b.className='chip pink';b.textContent='📂 EPUB / PDF könyvek hozzáadása';b.onclick=()=>pickBookFiles();$('body').prepend(b);const s=document.createElement('button');s.className='chip';s.textContent='📊 Statisztika';s.onclick=()=>openStats(currentView==='overview'?'overview':'home');$('body').prepend(s);const inp=$('libraryImport');if(inp)inp.onchange=async e=>{try{const f=e.target.files?.[0];if(!f)return;importMetadata(JSON.parse(await f.text()));try{readerDB=readerDB||await getReaderDB();await dbPut({id:BACKUP_CATALOG_ID,catalog:metaBooks.map(backupCatalogBook)})}catch(err){console.warn('Könyvlista tartós mentése:',err.message)}dismiss();renderPage('home')}catch(err){$('importResult').textContent=err.message}}}
+function openSettings(){settings();if(linkedSite){const syncInfo=document.createElement('p');syncInfo.className='note';syncInfo.textContent=linkedRows===null?'A Könyvtár kapcsolata betöltés alatt / nem érhető el.':'Könyvtár-szinkron: IndexedDB aktív · '+linkedRows.length.toLocaleString('hu-HU')+' könyv';$('body').prepend(syncInfo)}const trashOption=document.createElement('button');trashOption.className='chip';trashOption.textContent='🗑 Lomtár ('+(data.removedBooks||[]).length+')';trashOption.onclick=()=>openRemovedBooks();$('body').prepend(trashOption);const folderOption=document.createElement('button');folderOption.className='chip';folderOption.textContent='📁 Könyvmappa kiválasztása / frissítése';folderOption.onclick=()=>openFolderMenu();$('body').prepend(folderOption);const metaOption=document.createElement('button');metaOption.className='chip';metaOption.textContent='📥 Calibre fülszövegek / OPF ZIP betöltése';metaOption.onclick=chooseCalibreMetadata;$('body').prepend(metaOption);const libraryOption=document.createElement('button');libraryOption.className='chip';libraryOption.textContent='📚 Könyvtár webcímének beállítása';libraryOption.onclick=linkedSite?()=>statusText('A Könyvtár és a Könyvespolc már össze van kapcsolva. A főoldali Könyvtár gombbal visszaléphetsz.'):libraryLinkDialog;$('body').prepend(libraryOption);const restoreOption=document.createElement('button');restoreOption.className='chip';restoreOption.textContent='📂 Visszaállítás JSON fájlból';restoreOption.onclick=openBackupRestore;$('body').prepend(restoreOption);const backupOption=document.createElement('button');backupOption.className='chip pink';backupOption.textContent='💾 Mentés JSON';backupOption.onclick=openBackupExport;$('body').prepend(backupOption);const b=document.createElement('button');b.className='chip pink';b.textContent='📂 EPUB / PDF könyvek hozzáadása';b.onclick=()=>pickBookFiles();$('body').prepend(b);const s=document.createElement('button');s.className='chip';s.textContent='📊 Statisztika';s.onclick=()=>openStats(currentView==='overview'?'overview':'home');$('body').prepend(s);const inp=$('libraryImport');if(inp)inp.onchange=async e=>{try{const f=e.target.files?.[0];if(!f)return;importMetadata(JSON.parse(await f.text()));try{readerDB=readerDB||await getReaderDB();await dbPut({id:BACKUP_CATALOG_ID,catalog:metaBooks.map(backupCatalogBook)})}catch(err){console.warn('Könyvlista tartós mentése:',err.message)}dismiss();renderPage('home')}catch(err){$('importResult').textContent=err.message}}}
 $('settingsBtn').onclick=openSettings;
 window.openKonyvespolc=()=>renderPage('home');window.openTartalomjegyzek=id=>{if(id){selected=books.find(b=>b.id===id)||selected}if(selected)showTOC('overview')};
 refreshCompanion();
@@ -1652,14 +1769,15 @@ $('statTower').insertAdjacentHTML('beforeend','<div class="tower-title">✦ Éve
 
 piece('postArt','postcard',346,239,400,458,[]);$('postArt').insertAdjacentHTML('beforeend','<div class="post-caption" id="postCaption"></div>');
 initBookGrid();applyHomeMode();
-if(linkedSite)mergeCatalog();else try{const linked=JSON.parse(localStorage.getItem('myLibraryBooks'));if(Array.isArray(linked))importMetadata(linked)}catch(e){}
+const linkedStartup=linkedSite?refreshLinkedRows():Promise.resolve();
+if(!linkedSite)try{const linked=JSON.parse(localStorage.getItem('myLibraryBooks'));if(Array.isArray(linked))importMetadata(linked)}catch(e){}
 const readerStartup=initReaderFiles(),detailStartup=loadDetailRecords();
 readerStartup.then(autoConnectFolder).catch(e=>console.warn('Könyvmappa:',e.message));
 if(linkedSite){
- window.addEventListener('storage',e=>{if(e.key==='myLibraryBooks')mergeCatalog();else if(e.key===KEY){try{const next=JSON.parse(e.newValue||'{}');data.removedBooks=normalizeRemovedBooks(next.removedBooks);mergeCatalog()}catch(err){console.warn(err.message)}}});
- window.addEventListener('pageshow',e=>{if(e.persisted)mergeCatalog()});
- window.addEventListener('focus',()=>mergeCatalog());
- Promise.allSettled([readerStartup,detailStartup]).then(()=>{
+ window.addEventListener('storage',e=>{if(e.key===KEY){try{const next=JSON.parse(e.newValue||'{}');data.removedBooks=normalizeRemovedBooks(next.removedBooks);mergeCatalog()}catch(err){console.warn(err.message)}}});
+ window.addEventListener('pageshow',e=>{if(e.persisted)refreshLinkedRows()});
+ window.addEventListener('focus',refreshLinkedRows);
+ Promise.allSettled([readerStartup,detailStartup,linkedStartup]).then(()=>{
   mergeCatalog();
   const id=new URL(location.href).searchParams.get('book');
   if(id!==null){const b=books.find(x=>x.linkedLibraryId===id);if(b){openBookDetail(b.id)}else if((data.removedBooks||[]).some(x=>x.linkedId===id||x.ids.includes('lib:'+id))){openRemovedBooks('A Könyvtárban kiválasztott könyv a Lomtárban van. Itt visszaállíthatod.')}else statusText('A kiválasztott könyv nem található a közös könyvtárban.')}
