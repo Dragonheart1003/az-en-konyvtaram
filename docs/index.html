@@ -641,6 +641,17 @@
         <div class="form-group">
             <input type="text" id="search-input" class="form-control" placeholder="🔍 Keresés cím, szerző vagy sorozat alapján..." oninput="renderBooks()">
         </div>
+        <div class="form-group" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label for="library-sort" style="margin:0;white-space:nowrap;">Rendezés:</label>
+            <select id="library-sort" class="form-control" onchange="setLibrarySort(this.value)" style="width:auto;flex:1;min-width:180px;">
+                <option value="author">Szerző (A–Z), sorozat és kötetszám</option>
+                <option value="title">Cím (A–Z)</option>
+                <option value="series">Sorozat (A–Z), kötetszám</option>
+                <option value="newest">Legutóbb hozzáadott</option>
+                <option value="oldest">Legrégebben hozzáadott</option>
+            </select>
+            <span id="library-result-count" style="font-size:.77rem;color:#64748b;font-weight:600;white-space:nowrap;" aria-live="polite"></span>
+        </div>
         <div class="filter-pills">
             <button class="filter-pill active" data-format-filter="all" onclick="setFormatFilter('all', this)">Összes</button>
             <button class="filter-pill" data-format-filter="print" onclick="setFormatFilter('print', this)">📖 Nyomtatott</button>
@@ -1354,11 +1365,52 @@ const LibraryDB = (() => {
             return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
         }
 
+        const librarySortOptions=new Set(['author','title','series','newest','oldest']);
+        const libraryCollator=new Intl.Collator('hu',{numeric:true,sensitivity:'base'});
+        let librarySortMode='author';
+        try{
+            const saved=localStorage.getItem('az_en_konyvtaram_sort_v1');
+            if(librarySortOptions.has(saved))librarySortMode=saved;
+        }catch(e){}
+        function setLibrarySort(mode){
+            if(!librarySortOptions.has(mode))return;
+            librarySortMode=mode;
+            try{localStorage.setItem('az_en_konyvtaram_sort_v1',mode)}catch(e){}
+            renderBooks();
+        }
+        function sortLibraryBooks(list,mode){
+            const text=(x)=>String(x??'').trim();
+            const cmp=(a,b)=>libraryCollator.compare(text(a),text(b));
+            const volume=(b)=>{
+                const raw=text(b.vol).replace(',','.');
+                const n=raw===''?NaN:Number(raw);
+                return Number.isFinite(n)&&n>=0?n:Infinity;
+            };
+            const title=(a,b)=>cmp(a.title,b.title)||cmp(a.author,b.author)||cmp(a.id,b.id);
+            const series=(a,b)=>{
+                const sa=text(a.series),sb=text(b.series);
+                if(sa&&!sb)return -1;
+                if(!sa&&sb)return 1;
+                const c=cmp(sa,sb);
+                if(c)return c;
+                if(sa&&sb){
+                    const va=volume(a),vb=volume(b);
+                    if(va!==vb)return va<vb?-1:1;
+                }
+                return title(a,b);
+            };
+            const rows=list.slice();
+            if(mode==='oldest')return rows.reverse();
+            if(mode==='newest')return rows;
+            if(mode==='title')return rows.sort(title);
+            if(mode==='series')return rows.sort(series);
+            return rows.sort((a,b)=>cmp(a.author,b.author)||series(a,b));
+        }
         let libraryVisibleCount=100, libraryFilterSignature="";
         function renderBooks() {
             const rawQ = document.getElementById('search-input').value || '';
             const q = normalizeStr(rawQ);
-            const filtered = books.filter(b => {
+            const matching = books.filter(b => {
                 if (b.status === 'wishlist') return false;
                 if (currentFormatFilter !== 'all' && (b.format || 'print') !== currentFormatFilter) return false;
                 if (currentStatusFilter !== 'all' && b.status !== currentStatusFilter) return false;
@@ -1367,7 +1419,12 @@ const LibraryDB = (() => {
                        normalizeStr(b.author).includes(q) ||
                        normalizeStr(b.series).includes(q);
             });
-            const signature=[q,currentFormatFilter,currentStatusFilter].join('|');
+            const filtered=sortLibraryBooks(matching,librarySortMode);
+            const sortControl=document.getElementById('library-sort');
+            if(sortControl)sortControl.value=librarySortMode;
+            const count=document.getElementById('library-result-count');
+            if(count)count.textContent=filtered.length.toLocaleString('hu-HU')+' könyv';
+            const signature=[q,currentFormatFilter,currentStatusFilter,librarySortMode].join('|');
             if(signature!==libraryFilterSignature){libraryFilterSignature=signature;libraryVisibleCount=100}
             document.getElementById('books-list').innerHTML = filtered.length
                 ? filtered.slice(0,libraryVisibleCount).map(bookCardHTML).join('')+(filtered.length>libraryVisibleCount?'<button class="action-btn btn-green" onclick="libraryVisibleCount+=100;renderBooks()">További könyvek megjelenítése ('+Math.min(libraryVisibleCount,filtered.length)+' / '+filtered.length+')</button>':'')
@@ -1417,7 +1474,7 @@ const LibraryDB = (() => {
                 return;
             }
             document.getElementById('series-list').innerHTML = keys.map(s => {
-                const items = grouped[s].sort((a,b) => (parseFloat(a.vol)||0) - (parseFloat(b.vol)||0));
+                const items = sortLibraryBooks(grouped[s],'series');
                 const numbers = [...new Set(items.map(b => parseFloat(String(b.vol || '').replace(',', '.'))).filter(n => Number.isInteger(n) && n > 0))].sort((a,b) => a-b);
                 const missing = [];
                 if (numbers.length) {
