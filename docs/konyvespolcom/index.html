@@ -445,6 +445,42 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
 
 @media(max-width:600px){.reader-tools{flex-wrap:wrap;row-gap:2px}#readerDailyMood{flex:1 0 100%;text-align:center;margin:0;line-height:1.1}}
 
+
+/* Fit the whole reading-room illustration to the available viewport height. */
+.rx-content:has(.rx-room-stage){gap:9px;padding-top:clamp(8px,1.5dvh,16px);padding-bottom:12px}
+.rx-content:has(.rx-room-stage) .rx-intro{padding:9px 13px}
+.rx-content:has(.rx-room-stage) .rx-intro h2{font-size:clamp(20px,3vw,26px);margin-bottom:4px}
+.rx-content:has(.rx-room-stage) .rx-intro p{margin:3px 0}
+.rx-room-stage{min-width:0;min-height:0;display:grid;place-items:center}
+.rx-room-stage .rx-room-art{
+ width:min(100%,560px,calc(max(125px,100dvh - 245px) * var(--rx-art-ratio,1.33333) + 8px));
+ margin:0;border-width:4px;container-type:inline-size;
+}
+.rx-room-stage .rx-room-item{font-size:clamp(18px,7cqw,55px)}
+.rx-room-stage .rx-room-item.decor-catbed{font-size:clamp(35px,15cqw,115px);line-height:1}
+.rx-room-stage .rx-heart-reaction::after{font-size:clamp(14px,5cqw,38px)}
+.rx-content:has(.rx-room-stage) .rx-feedback:empty{display:none}
+@media(min-width:760px) and (min-height:430px){
+ .rx-content:has(.rx-room-stage){
+    height:100%;min-height:0;max-width:1280px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"intro intro" "art rewards" "feedback feedback";
+    align-items:stretch;gap:9px;
+ }
+ .rx-content:has(.rx-room-stage) .rx-intro{grid-area:intro}
+ .rx-room-stage{grid-area:art;container-type:size}
+ .rx-room-stage .rx-room-art{width:min(100%,calc(max(0px,100cqh - 8px) * var(--rx-art-ratio,1.33333) + 8px));}
+ .rx-content:has(.rx-room-stage) .rx-rewards{
+    grid-area:rewards;min-height:0;overflow:auto;overscroll-behavior:contain;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));align-content:start;gap:6px;padding:2px;
+ }
+ .rx-content:has(.rx-room-stage) .rx-reward{grid-template-columns:29px minmax(0,1fr) auto;gap:5px;padding:7px;min-width:0}
+ .rx-content:has(.rx-room-stage) .rx-reward-icon{font-size:24px}
+ .rx-content:has(.rx-room-stage) .rx-reward b{overflow-wrap:anywhere;font-size:13px}
+ .rx-content:has(.rx-room-stage) .rx-reward small{font-size:11px;line-height:1.15;margin:2px 0}
+ .rx-content:has(.rx-room-stage) .rx-reward button{padding:5px;font-size:11px}
+ .rx-content:has(.rx-room-stage) .rx-feedback{grid-area:feedback}
+}
+
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
@@ -2243,7 +2279,7 @@ const ROOM_REWARDS=[
  {id:'lantern',name:'Varázslámpás',icon:'🏮',rule:'100 rögzített olvasóoldal',metric:'pages',target:100,xy:[85,54]},
  {id:'pillow',name:'Kedvenc párna',icon:'💜',rule:'3 olvasónap',metric:'days',target:3,xy:[14,88]},
  {id:'lights',name:'Csillagfüzér',icon:'✨',rule:'5 kiolvasott könyv',metric:'books',target:5,xy:[50,10]},
- {id:'catbed',name:'Cicafekhely',icon:'🧺',rule:'10 kiolvasott könyv',metric:'books',target:10,xy:[83,87]},
+ {id:'catbed',name:'Cicafekhely',icon:'🧺',rule:'10 kiolvasott könyv',metric:'books',target:10,xy:[82,84]},
  {id:'garland',name:'Arany ünnepi dísz',icon:'🏆',rule:'Egy éves olvasási cél teljesítve',metric:'goals',target:1,xy:[9,12]}
 ];
 function rewardMetrics(){const done=completedForStatistics(),byYear={};for(const r of done){const year=r.date.slice(0,4);byYear[year]=(byYear[year]||0)+1}let pages=0,days=0;for(const [date,log] of Object.entries(data.dailyLog||{})){if(!statsDate(date)||!log)continue;const n=Object.keys(log.visits||{}).length;pages+=n;if(n||Number(log.seconds)>0)days++}return {books:done.length,pages,days,goals:Object.entries(byYear).filter(([y,n])=>n>=yearGoalFor(+y)).length}}
@@ -2259,7 +2295,7 @@ function updateCompanionReaction(){
  if(currentView==='overview'&&$('dailyText')){$('dailyText').textContent='Mai cél: '+mood.minutes+' / '+mood.goal+' perc';$('dailyBar').style.width=Math.min(100,mood.minutes/mood.goal*100)+'%'}
 }
 function renderReadingRoom(host){
- const metrics=rewardMetrics(),e=updateRoomUnlocks(metrics);host.innerHTML='<section class="rx-intro"><h2>🐈 Az olvasószobám</h2><p id="rxRoomMood"></p><p class="note">Az olvasással megszerzett díszek éveken át megmaradnak. Bármelyiket elhelyezheted vagy leveheted.</p></section><div id="rxRoomArt" class="rx-room-art"><img alt="A könyvespolc lány és cica olvasószobája" src="'+esc(companionImageSource())+'">'+ROOM_REWARDS.filter(r=>e.decor.includes(r.id)).map(r=>'<span class="rx-room-item decor-'+r.id+'" style="left:'+r.xy[0]+'%;top:'+r.xy[1]+'%" title="'+esc(r.name)+'">'+r.icon+'</span>').join('')+'</div><div class="rx-rewards">'+ROOM_REWARDS.map(r=>{const unlocked=e.unlocked.includes(r.id),placed=e.decor.includes(r.id),n=Math.min(r.target,metrics[r.metric]);return '<section class="rx-reward'+(unlocked?' unlocked':'')+'"><span class="rx-reward-icon">'+r.icon+'</span><div><b>'+esc(r.name)+'</b><small>'+esc(r.rule)+'</small><div class="progress-track"><i style="width:'+Math.min(100,100*n/r.target)+'%"></i></div><small>'+(unlocked?'Megszerezve':n+' / '+r.target)+'</small></div><button class="cream-btn" data-decor="'+r.id+'" '+(unlocked?'':'disabled')+'>'+(unlocked?(placed?'Leveszem':'Elhelyezem'):'🔒')+'</button></section>'}).join('')+'</div><p class="rx-feedback" role="status"></p>';
+ const metrics=rewardMetrics(),e=updateRoomUnlocks(metrics),roomArt=art[data.companionOriginal===true?'companion':'companionRestored'];host.innerHTML='<section class="rx-intro"><h2>🐈 Az olvasószobám</h2><p id="rxRoomMood"></p><p class="note">Az olvasással megszerzett díszek éveken át megmaradnak. Bármelyiket elhelyezheted vagy leveheted.</p></section><div class="rx-room-stage"><div id="rxRoomArt" class="rx-room-art" style="--rx-art-ratio:'+(roomArt.w/roomArt.h)+'"><img alt="A könyvespolc lány és cica olvasószobája" src="'+esc(companionImageSource())+'">'+ROOM_REWARDS.filter(r=>e.decor.includes(r.id)).map(r=>'<span class="rx-room-item decor-'+r.id+'" style="left:'+r.xy[0]+'%;top:'+r.xy[1]+'%" title="'+esc(r.name)+'">'+r.icon+'</span>').join('')+'</div></div><div class="rx-rewards">'+ROOM_REWARDS.map(r=>{const unlocked=e.unlocked.includes(r.id),placed=e.decor.includes(r.id),n=Math.min(r.target,metrics[r.metric]);return '<section class="rx-reward'+(unlocked?' unlocked':'')+'"><span class="rx-reward-icon">'+r.icon+'</span><div><b>'+esc(r.name)+'</b><small>'+esc(r.rule)+'</small><div class="progress-track"><i style="width:'+Math.min(100,100*n/r.target)+'%"></i></div><small>'+(unlocked?'Megszerezve':n+' / '+r.target)+'</small></div><button class="cream-btn" data-decor="'+r.id+'" '+(unlocked?'':'disabled')+'>'+(unlocked?(placed?'Leveszem':'Elhelyezem'):'🔒')+'</button></section>'}).join('')+'</div><p class="rx-feedback" role="status"></p>';
  host.querySelectorAll('[data-decor]').forEach(btn=>btn.onclick=()=>{const e=extrasState(),id=btn.dataset.decor;if(!e.unlocked.includes(id))return;const set=new Set(e.decor);if(set.has(id))set.delete(id);else set.add(id);if(extraPersist({...e,decor:[...set]}))renderReadingRoom(host);else host.querySelector('.rx-feedback').textContent='A változást nem sikerült menteni.'});updateCompanionReaction()
 }
 
