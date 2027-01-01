@@ -913,6 +913,10 @@ function sourceIdsForBook(b){
  if(!b)return [];
  return [...new Set([b.id,b.folderSourceId,b.linkedLibraryId!=null?'lib:'+b.linkedLibraryId:null,...(Array.isArray(b.mergeSourceIds)?b.mergeSourceIds:[])].filter(x=>typeof x==='string'&&x.length>0&&x.length<=8192))]
 }
+function normalizePurgedBookIds(value){
+ return Array.isArray(value)?[...new Set(value.filter(id=>typeof id==='string'&&id.length>0&&id.length<=8192))]:[];
+}
+function purgedIds(){return new Set(data.purgedBookIds||[])}
 function normalizeRemovedBooks(list){
  if(!Array.isArray(list))return [];
  const keys=new Set(),out=[];
@@ -1019,16 +1023,95 @@ function removeBookDialog(){
  };
  $('removeShelfOnly').onclick=()=>action(false);if(linked)$('removeBoth').onclick=()=>action(true);$('cancelRemove').onclick=dismiss
 }
+// A végleges törlés csak a Lomtár visszaállítási adatait és a körülhatárolt helyi másolatokat érinti.
+// Külső EPUB/PDF fájlhoz vagy a Könyvtár aktív adatbázisához nem nyúlunk.
+async function purgeStoredTrash(items,ids){
+ readerDB=readerDB||await getReaderDB();
+ const keys=new Set(items.map(item=>TRASH_PREFIX+item.key));
+ return new Promise((ok,no)=>{
+  const tx=readerDB.transaction('books','readwrite'),st=tx.objectStore('books');
+  let error=null,deletedFiles=0,bytes=0;
+  tx.oncomplete=()=>ok({deletedFiles,bytes});
+  tx.onerror=()=>no(error||tx.error||Error('A Lomtár törlése nem sikerült.'));
+  tx.onabort=()=>no(error||tx.error||Error('A Lomtár törlése megszakadt.'));
+  function fail(err){error=err;try{tx.abort()}catch(_){}}
+  try{
+   for(const key of keys)st.delete(key);
+   for(const id of ids){
+    if(id===FOLDER_RECORD_ID||id===BACKUP_CATALOG_ID||id.startsWith(TRASH_PREFIX))continue;
+    const req=st.get(id);
+    req.onsuccess=()=>{try{const row=req.result;if(row&&row.file&&String(row.id)===id){deletedFiles++;bytes+=Number(row.file.size)||0;st.delete(id)}}catch(e){fail(e)}};
+   }
+   for(const key of [BACKUP_CATALOG_ID,FOLDER_RECORD_ID]){
+    const req=st.get(key);
+    req.onsuccess=()=>{try{const row=req.result;if(!row||!Array.isArray(row.catalog))return;
+      const catalog=row.catalog.filter(b=>!ids.has(String(b.id)));
+      if(catalog.length!==row.catalog.length)st.put({...row,catalog});
+    }catch(e){fail(e)}};
+   }
+  }catch(e){fail(e)}
+ });
+}
+async function purgeTrashEntries(keys){
+ await readerStartup;
+ const requested=new Set(keys),items=(data.removedBooks||[]).filter(x=>requested.has(x.key));
+ if(!items.length)throw Error('A kiválasztott könyv már nincs a Lomtárban.');
+ // Protect every exact ID still used by an active entry, including another edition/format.
+ const activeIds=new Set(books.filter(b=>!b.demo).flatMap(sourceIdsForBook));
+ const ids=new Set(items.flatMap(x=>x.ids).filter(id=>!activeIds.has(id)));
+ const before={removedBooks:data.removedBooks,purgedBookIds:data.purgedBookIds,finished:data.finished};
+ const finished={...(data.finished||{})};
+ // Preserve genuine completed-book records even after the recoverable trash row is gone.
+ for(const item of items){
+  const c=item.completion,aliases=item.ids;
+  if(c&&statsDate(c.date)&&!aliases.some(id=>finished[id])&&!aliases.some(id=>activeIds.has(id))){
+   const id=aliases.find(id=>ids.has(id));
+   if(id)finished[id]={...c};
+  }
+ }
+ data.removedBooks=(data.removedBooks||[]).filter(x=>!requested.has(x.key));
+ data.purgedBookIds=normalizePurgedBookIds([...(data.purgedBookIds||[]),...ids]);
+ data.finished=finished;
+ const rollback=()=>{data.removedBooks=before.removedBooks;data.purgedBookIds=before.purgedBookIds;data.finished=before.finished};
+ // Record the compact exclusions before removing the recoverable IndexedDB records.
+ if(!ownSave()){rollback();throw Error('A Lomtár állapotát nem sikerült elmenteni. Nem töröltem semmit.')}
+ let deleted;
+ try{deleted=await purgeStoredTrash(items,ids)}
+ catch(e){rollback();if(!ownSave())throw Error('A törlés nem fejeződött be, a Lomtár állapotát ellenőrizd.');throw Error('A végleges törlés nem sikerült. A Lomtár adatai megmaradtak.')}
+ fileBooks=fileBooks.filter(b=>!ids.has(String(b.id)));
+ metaBooks=metaBooks.filter(b=>!ids.has(String(b.id)));
+ for(const id of ids)docCache.delete(id);
+ if(selected&&ids.has(String(selected.id))){selected=null;activeDoc=null;detailLoadToken++;bookLoadToken++}
+ mergeCatalog();
+ return {count:items.length,...deleted};
+}
 function openRemovedBooks(message=''){
  const previous=[...(data.removedBooks||[])].reverse();
- show('🗑 Lomtár','<p class="note">Az eltávolított könyvek nem jelennek meg a Könyvespolcon. Az eredeti fájlok a helyükön maradtak.</p>'+(message?'<p role="status">'+esc(message)+'</p>':'')+(previous.length?'<div class="removed-list">'+previous.map((b,i)=>'<div class="removed-card"><b>'+esc(b.title)+'</b><small>'+esc(b.author)+(b.both?' · Mindkét alkalmazásból':' · Csak a Könyvespolcról')+'</small><button type="button" class="chip" data-restore-removed="'+i+'">'+(b.both?'↶ Visszaállítás mindkét alkalmazásba':'↶ Visszaállítás a Könyvespolcra')+'</button></div>').join('')+'</div>':'<p>A Lomtár üres.</p>')+'<div class="note" role="status" id="trashMessage"></div><button class="chip pink" id="trashSettings" type="button">Vissza a beállításokhoz</button>');
+ const count=previous.length;
+ show('🗑 Lomtár','<p class="note">Az eredeti EPUB/PDF fájlok a készülékeden maradnak. A végleges törlés után a könyv innen már nem állítható vissza.</p>'+(message?'<p role="status">'+esc(message)+'</p>':'')+(count?'<button type="button" class="chip remove-book-btn" id="emptyTrash">🗑 Lomtár ürítése ('+count+')</button><div class="removed-list">'+previous.map((b,i)=>'<div class="removed-card"><b>'+esc(b.title)+'</b><small>'+esc(b.author)+(b.both?' · Mindkét alkalmazásból':' · Csak a Könyvespolcról')+'</small><button type="button" class="chip" data-restore-removed="'+i+'">'+(b.both?'↶ Visszaállítás mindkét alkalmazásba':'↶ Visszaállítás a Könyvespolcra')+'</button><button type="button" class="chip remove-book-btn" data-purge-removed="'+i+'">🗑 Végleges törlés</button></div>').join('')+'</div>':'<p>A Lomtár üres.</p>')+'<div class="note" role="status" id="trashMessage"></div><button class="chip pink" id="trashSettings" type="button">Vissza a beállításokhoz</button>');
+ const actionButtons=()=>[...$('body').querySelectorAll('[data-restore-removed],[data-purge-removed],#emptyTrash,#trashSettings')];
+ const lock=busy=>actionButtons().forEach(x=>x.disabled=busy);
  $('body').querySelectorAll('[data-restore-removed]').forEach(btn=>btn.onclick=async()=>{
   const entry=previous[Number(btn.dataset.restoreRemoved)];
   if(!entry)return;
-  $('body').querySelectorAll('[data-restore-removed]').forEach(x=>x.disabled=true);
+  lock(true);
   try{await restoreCatalogBook(entry.key);openRemovedBooks('„'+entry.title+'” visszaállítva.')}
-  catch(err){if($('trashMessage'))$('trashMessage').textContent=err.message;$('body').querySelectorAll('[data-restore-removed]').forEach(x=>x.disabled=false)}
+  catch(err){if($('trashMessage'))$('trashMessage').textContent=err.message;lock(false)}
  });
+ const purge=async entries=>{
+  if(!entries.length)return;
+  const what=entries.length===1?'„'+entries[0].title+'” könyvet':entries.length+' könyvet';
+  if(!confirm('Végleg törlöd a Lomtárból a kiválasztott '+what+'?\n\nAz alkalmazásban tárolt külön fájlmásolat és a visszaállítási adatok törlődnek. Az eredeti EPUB/PDF fájlok, a megmaradt könyvek, a jegyzetek és az olvasási előzmények érintetlenek maradnak. A Lomtárból ez már nem állítható vissza.'))return;
+  lock(true);
+  if($('trashMessage'))$('trashMessage').textContent='Lomtár törlése…';
+  try{
+   const result=await purgeTrashEntries(entries.map(x=>x.key));
+   const size=result.bytes?(' · '+(result.bytes/1024/1024).toLocaleString('hu-HU',{maximumFractionDigits:2})+' MB tárolt fájlmásolat eltávolítva'):'';
+   openRemovedBooks(result.count+' könyv végleg törölve.'+size);
+  }catch(err){if($('trashMessage'))$('trashMessage').textContent=err.message;lock(false)}
+ };
+ $('body').querySelectorAll('[data-purge-removed]').forEach(btn=>btn.onclick=()=>purge([previous[Number(btn.dataset.purgeRemoved)]].filter(Boolean)));
+ if($('emptyTrash'))$('emptyTrash').onclick=()=>purge(previous);
  $('trashSettings').onclick=openSettings
 }
 
@@ -1041,10 +1124,11 @@ function normalizeReadingStatuses(value){
  if(!value||typeof value!=='object'||Array.isArray(value))return {};
  return Object.fromEntries(Object.entries(value).filter(([id,state])=>!['__proto__','constructor','prototype'].includes(id)&&['unread','reading','read'].includes(state)));
 }
-let data={favs:[],history:{},font:18,theme:'sepia',customCategories:[],categoryAssignments:{},bookFormats:{},readingStatuses:{},removedBooks:[]};
+let data={favs:[],history:{},font:18,theme:'sepia',customCategories:[],categoryAssignments:{},bookFormats:{},readingStatuses:{},removedBooks:[],purgedBookIds:[]};
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.favs)&&d.history)data={...data,...d}}catch(e){}
 if(!data.bookFormats||typeof data.bookFormats!=='object'||Array.isArray(data.bookFormats))data.bookFormats={};
 data.removedBooks=normalizeRemovedBooks(data.removedBooks);
+data.purgedBookIds=normalizePurgedBookIds(data.purgedBookIds);
 data.readingStatuses=normalizeReadingStatuses(data.readingStatuses);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -1491,14 +1575,16 @@ $('readerBack').onclick=()=>{renderPage('overview');renderOverview()};$('readerC
 // Read-only library metadata plus independent reader files stored in the existing reader database.
 const origNormalize=normalizeBook;
 function mergeCatalog(){
- const live=linkedRows===null?[]:linkedRows.map((raw,i)=>{const b=origNormalize(raw,i);return b&&{...b,libraryFormat:normalizeOwnershipFormat(raw.format)||normalizeOwnershipFormat(raw.libraryFormat),linkedLibraryId:String(raw.id),rating:Number(raw.rating)||0,readingEnd:raw.readingEnd||''}}).filter(Boolean);
- const liveById=new Map(live.map(b=>[b.id,b])),savedById=new Map(metaBooks.map(b=>[b.id,b]));
+ const purged=purgedIds(),availableMeta=metaBooks.filter(b=>!purged.has(String(b.id)));
+ const live=linkedRows===null?[]:linkedRows.filter(raw=>!purged.has('lib:'+String(raw.id))).map((raw,i)=>{const b=origNormalize(raw,i);return b&&{...b,libraryFormat:normalizeOwnershipFormat(raw.format)||normalizeOwnershipFormat(raw.libraryFormat),linkedLibraryId:String(raw.id),rating:Number(raw.rating)||0,readingEnd:raw.readingEnd||''}}).filter(Boolean);
+ const liveById=new Map(live.map(b=>[b.id,b])),savedById=new Map(availableMeta.map(b=>[b.id,b]));
  let real=live.map(b=>{const old=savedById.get(b.id)||{};const {linkedLibraryId:ignored,file:oldFile,...copy}=old;return {...copy,...b,cover:b.cover||safeCover(old.cover)||'',description:b.description||old.description||'',pages:b.pages||old.pages||0,tags:uniqueTags([...tagList(old.tags),...tagList(b.tags)])}});
  const idx=createCatalogIndex(real),assignedFolder=new Set();
  function add(f){const i=real.length;real.push(f);idx.add(f,i)}
  function moveIdentity(from,to){const key=from+'→'+to;if(from!==to&&!identityPairs.has(key)){copyReaderIdentity(from,to);identityPairs.add(key)}}
- for(const b of metaBooks){if(!liveById.has(b.id)){const {linkedLibraryId:ignored,file:oldFile,...copy}=b;if(idx.find(copy)<0)add(copy);else{const other=real[idx.find(copy)];moveIdentity(copy.id,other.id);other.mergeSourceIds=[...new Set([...sourceIdsForBook(other),...sourceIdsForBook(copy)])]}}}
+ for(const b of availableMeta){if(!liveById.has(b.id)){const {linkedLibraryId:ignored,file:oldFile,...copy}=b;if(idx.find(copy)<0)add(copy);else{const other=real[idx.find(copy)];moveIdentity(copy.id,other.id);other.mergeSourceIds=[...new Set([...sourceIdsForBook(other),...sourceIdsForBook(copy)])]}}}
  for(const f of [...folderRows,...fileBooks.slice().reverse()]){
+  if(purged.has(String(f.id)))continue;
   let p=idx.find(f);
   if(p>=0&&f.folderBacked&&assignedFolder.has(p)&&real[p].folderSourceId!==f.id&&real[p].id!==f.id)p=-1;
   if(p>=0){
@@ -1512,7 +1598,7 @@ function mergeCatalog(){
  }
  allCatalogBooks=real.length||linkedRows!==null||linkedSite?real:demoBooks.slice();books=visibleCatalog(allCatalogBooks);libraryLoaded=real.length>0||linkedRows!==null;renderShelfSlots();
  if(selected){const next=books.find(b=>b.id===selected.id);if(next){if(currentView==='reader'){Object.assign(selected,{status:next.status,readingStart:next.readingStart,readingEnd:next.readingEnd,rating:next.rating,linkedLibraryId:next.linkedLibraryId})}else if(currentView==='bookdetail'){selected=next;renderBookDetail()}else if(currentView==='overview'){selected=next;$('finishBook').textContent=isBookRead(selected)?'📅 Olvasott · dátum':'✓ Befejeztem';$('finishBook').title=isBookRead(selected)?'Kiolvasva: '+localizedCompletionDate(bookCompletionDate(selected)):'Befejezés dátumának kiválasztása';$('previewText').textContent=selected.file?'A könyv olvasásra kész.':selected.demo?'Ez egy próbakönyv.':'Válaszd ki újra a könyvmappát vagy csatolj könyvfájlt.'}}}
- if(selected&&removedEntryForBook(selected)){if(['reader','overview','bookdetail','toc'].includes(currentView))renderPage('home');selected=books[0]||null;activeDoc=null;detailLoadToken++;bookLoadToken++}
+ if(selected&&(removedEntryForBook(selected)||purged.has(String(selected.id)))){if(['reader','overview','bookdetail','toc'].includes(currentView))renderPage('home');selected=books[0]||null;activeDoc=null;detailLoadToken++;bookLoadToken++}
  if(currentView==='stats')renderStats();
 }
 function copyReaderIdentity(from,to){
@@ -1590,7 +1676,7 @@ async function makeFolderBook(group,urls){
  return {id,title:m.title||folderBase(path),author:m.author||'',isbn:m.isbn||'',genre:m.tags?.[0]||'Egyéb',tags:m.tags||[],pages:m.pages||0,description:m.description||'',series:m.series||'',vol:m.vol||'',format,cover,file,folderBacked:true,folderFile:true,addedAt:new Date(file.lastModified||0).toISOString(),status:'unread',demo:false,opfProblem}
 }
 function setFolderStatus(message){folderStatus=message;const el=$('folderProgress');if(el)el.textContent=message}
-function folderSnapshot(rows){return rows.map(b=>{const {file,cover,folderFile,opfProblem,...metadata}=b;return {...metadata,cover:'',folderBacked:true}})}
+function folderSnapshot(rows){const purged=purgedIds();return rows.filter(b=>!purged.has(String(b.id))).map(b=>{const {file,cover,folderFile,opfProblem,...metadata}=b;return {...metadata,cover:'',folderBacked:true}})}
 async function storeFolderCatalog(rows,handle,name){
  await readerStartup;readerDB=readerDB||await getReaderDB();
  const record={id:FOLDER_RECORD_ID,name,catalog:folderSnapshot(rows)};
@@ -1812,6 +1898,7 @@ function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prot
  for(const m of v.metadata)if(!backupObject(m)||typeof m.title!=='string'||!m.title.trim()||typeof m.key!=='string'||m.key!==detailKey(m.title,m.author))throw Error('Hibás Calibre-metaadat a mentésben.');
  const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats','readingStatuses','yearGoals'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
  if(state.removedBooks!=null&&(!Array.isArray(state.removedBooks)||normalizeRemovedBooks(state.removedBooks).length!==state.removedBooks.length))throw Error('Hibás Lomtár a mentésben.');
+ if(state.purgedBookIds!=null&&(!Array.isArray(state.purgedBookIds)||normalizePurgedBookIds(state.purgedBookIds).length!==state.purgedBookIds.length))throw Error('Hibás végleges törlési lista a mentésben.');
  if(v.libraryTrash!=null){
   if(!Array.isArray(v.libraryTrash))throw Error('Hibás könyvtári Lomtár a mentésben.');
   const removed=new Map(normalizeRemovedBooks(state.removedBooks).filter(x=>x.both).map(x=>[TRASH_PREFIX+x.key,x])),used=new Set();
@@ -1820,7 +1907,7 @@ function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prot
  const fileIds=new Set();let bytes=0;for(const f of v.files){if(!backupObject(f)||!ids.has(f.id)||fileIds.has(f.id)||!['epub','pdf'].includes(f.format)||typeof f.name!=='string'||!f.name.toLowerCase().endsWith('.'+f.format)||typeof f.base64!=='string'||(f.base64.length%4!==0||/[^A-Za-z0-9+/=]/.test(f.base64)||/=/.test(f.base64.slice(0,-2))||!/^[A-Za-z0-9+/]*={0,2}$/.test(f.base64.slice(-4))))throw Error('Hibás EPUB/PDF fájl a mentésben.');fileIds.add(f.id);bytes+=f.base64.length*0.75;if(bytes>BACKUP_FILE_LIMIT+3*v.files.length)throw Error('A mentésben túl sok könyvfájl van.')}
  return v
 }
-function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},bookFormats:v.bookFormats||{},readingStatuses:normalizeReadingStatuses(v.readingStatuses),removedBooks:normalizeRemovedBooks(v.removedBooks),entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,yearGoals:normalizeYearGoals(v),dailyGoal:Number(v.dailyGoal)||30}}
+function snapshotState(v){return {...v,favs:v.favs||[],history:v.history||{},font:Math.max(14,Math.min(40,Number(v.font)||18)),theme:['sepia','light','night'].includes(v.theme)?v.theme:'sepia',customCategories:v.customCategories||[],categoryAssignments:v.categoryAssignments||{},categoryExclusions:v.categoryExclusions||{},bookFormats:v.bookFormats||{},readingStatuses:normalizeReadingStatuses(v.readingStatuses),removedBooks:normalizeRemovedBooks(v.removedBooks),purgedBookIds:normalizePurgedBookIds(v.purgedBookIds),entries:v.entries||{},marks:v.marks||{},dailyLog:v.dailyLog||{},finished:v.finished||{},finishedDemo:v.finishedDemo||{},unfinished:v.unfinished||{},positions:v.positions||{},yearGoal:Number(v.yearGoal)||35,yearGoals:normalizeYearGoals(v),dailyGoal:Number(v.dailyGoal)||30}}
 async function fileBase64(file){const bytes=new Uint8Array(await file.arrayBuffer());let result='';for(let i=0;i<bytes.length;i+=24576)result+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));return result}
 function backupFileDecode(f){const pieces=[];for(let i=0;i<f.base64.length;i+=32768){const raw=atob(f.base64.slice(i,i+32768)),bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);pieces.push(bytes)}return new File(pieces,f.name,{type:f.format==='pdf'?'application/pdf':'application/epub+zip',lastModified:Number(f.lastModified)||Date.now()})}
 function downloadBackupBlob(blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='az_en_konyvespolcom_mentes_'+dayKey()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
@@ -1853,7 +1940,7 @@ if(!linkedSite)try{const linked=JSON.parse(localStorage.getItem('myLibraryBooks'
 const readerStartup=initReaderFiles(),detailStartup=loadDetailRecords();
 readerStartup.then(autoConnectFolder).catch(e=>console.warn('Könyvmappa:',e.message));
 if(linkedSite){
- window.addEventListener('storage',e=>{if(e.key===KEY){try{const next=JSON.parse(e.newValue||'{}');data.removedBooks=normalizeRemovedBooks(next.removedBooks);mergeCatalog()}catch(err){console.warn(err.message)}}});
+ window.addEventListener('storage',e=>{if(e.key===KEY){try{const next=JSON.parse(e.newValue||'{}');data.removedBooks=normalizeRemovedBooks(next.removedBooks);data.purgedBookIds=normalizePurgedBookIds(next.purgedBookIds);mergeCatalog()}catch(err){console.warn(err.message)}}});
  window.addEventListener('pageshow',e=>{if(e.persisted)refreshLinkedRows()});
  window.addEventListener('focus',refreshLinkedRows);
  Promise.allSettled([readerStartup,detailStartup,linkedStartup]).then(()=>{
