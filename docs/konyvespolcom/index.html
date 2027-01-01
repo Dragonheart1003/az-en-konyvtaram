@@ -709,6 +709,7 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
 .grid-format-label{display:block;width:fit-content;max-width:100%;margin:2px 0;padding:2px 5px;border:1px solid #bcab83;border-radius:4px;background:#f8eed3;color:#315b3c;font-size:11px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 @media(max-width:470px){#bookGridFormat{flex:1 1 132px;min-height:35px;font-size:13px;padding:7px}}
 
+ .category-cell{display:flex;gap:4px;min-width:0;align-items:stretch}.category-cell .cat{flex:1;min-width:0;overflow-wrap:anywhere}.category-cell .cat small{white-space:nowrap;flex-shrink:0}.category-tools{flex:0 0 32px;border:1px solid #afc1a0;border-radius:8px;background:#f8eed3;color:#315b3c;font-size:17px;font-weight:700}.category-manage-panel{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #c7b38c;border-radius:10px}.category-manage-panel label{font-weight:700}.category-manage-panel input,.category-manage-panel select{min-width:0;width:100%}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
@@ -1561,33 +1562,85 @@ function series(){
  q.oninput=draw;draw();
 }
 const builtInCategories=['Fantasy','Romantasy','Romantikus','Dark romance','Kortárs romantika','Történelmi romantika','New Adult','Young Adult','Akadémia','Paranormális','Vámpíros','Vérfarkasos','Boszorkányos','Mágikus realizmus','Urban fantasy','High fantasy','Mitológia','Krimi','Thriller','Pszichológiai thriller','Rejtély','Horror','Sci-fi','Disztópia','Kaland','Akció','Történelmi regény','Családregény','Kortárs irodalom','Szépirodalom','Klasszikus','Humor','Életrajz','Önismeret','Ismeretterjesztő','Mesék és ifjúsági','Versek','Egyéb'];
-function categoryNames(){const list=new Map();const add=n=>{const key=categoryKey(n);if(key&&!list.has(key))list.set(key,String(n).trim())};[...builtInCategories,...(data.customCategories||[])].forEach(add);
+function categoryRoute(value,rules=data.categoryRules){
+ let name=String(value??'').trim();const seen=new Set();
+ while(name){const key=categoryKey(name);if(!key||seen.has(key))return '';if(key==='egyeb')return 'Egyéb';seen.add(key);
+  if(!rules||!Object.prototype.hasOwnProperty.call(rules,key))return name;
+  const next=rules[key];if(typeof next!=='string'||!next.trim())return '';
+  if(categoryKey(next)===key)return next.trim();name=next.trim();
+ }return '';
+}
+function categoryNames(){const list=new Map();const add=n=>{const label=categoryRoute(n),key=categoryKey(label);if(key&&!list.has(key))list.set(key,label)};[...builtInCategories,...(data.customCategories||[])].forEach(add);
  const extra=[];for(const b of books){if(b.genre)extra.push(b.genre);extra.push(...tagList(b.tags))}for(const m of detailRecords.values())extra.push(...tagList(m.tags));extra.sort((a,b)=>a.localeCompare(b,'hu'));extra.forEach(add);
  for(const name of Object.keys(data.categoryAssignments||{}))add(name);
  return [...list.values()]
 }
-function autoCategoryKeys(b){const meta=b.demo?null:matchedDetail(b),tags=uniqueTags([...tagList(b.tags),...tagList(meta?.tags),...(b.genre&&categoryKey(b.genre)!=='egyeb'?[b.genre]:[])]);return new Set((tags.length?tags:['Egyéb']).map(categoryKey))}
-function manualCategoryMap(){const result=new Map();for(const [name,ids] of Object.entries(data.categoryAssignments||{})){if(!Array.isArray(ids))continue;const key=categoryKey(name);if(!result.has(key))result.set(key,new Set());for(const id of ids)result.get(key).add(String(id))}return result}
+function autoCategoryKeys(b){const meta=b.demo?null:matchedDetail(b),tags=uniqueTags([...tagList(b.tags),...tagList(meta?.tags),...(b.genre&&categoryKey(b.genre)!=='egyeb'?[b.genre]:[])]);const id=String(b.id);
+ return new Set((tags.length?tags:['Egyéb']).map(n=>{const key=categoryKey(n),routed=categoryKey(categoryRoute(n));return key!==routed&&Object.entries(data.categoryExclusions||{}).some(([label,ids])=>categoryKey(label)===key&&Array.isArray(ids)&&ids.some(x=>String(x)===id))?'':routed}).filter(Boolean))}
+function manualCategoryMap(){const result=new Map();for(const [name,ids] of Object.entries(data.categoryAssignments||{})){if(!Array.isArray(ids))continue;const key=categoryKey(categoryRoute(name));if(!key)continue;if(!result.has(key))result.set(key,new Set());for(const id of ids)result.get(key).add(String(id))}return result}
 function categoryIndex(){const out=new Map(),manual=manualCategoryMap(),exclusions=new Map(Object.entries(data.categoryExclusions||{}).map(([k,ids])=>[categoryKey(k),new Set(Array.isArray(ids)?ids.map(String):[])])),bookById=new Map(books.map(b=>[String(b.id),b]));const add=(key,b)=>{if(!key||exclusions.get(key)?.has(String(b.id)))return;if(!out.has(key))out.set(key,new Map());out.get(key).set(String(b.id),b)};
  for(const b of books)for(const key of autoCategoryKeys(b))add(key,b);
  for(const [key,ids] of manual)for(const id of ids){const b=bookById.get(id);if(b){if(!out.has(key))out.set(key,new Map());out.get(key).set(id,b)}}
  // Egyéb is the unclassified shelf, not an additional genre.
  const otherKey=categoryKey('Egyéb'),classified=new Set();for(const [key,group] of out)if(key!==otherKey)for(const id of group.keys())classified.add(id);
- const other=out.get(otherKey)||new Map();for(const [id,b] of bookById){if(classified.has(id))other.delete(id);else if(!exclusions.get(otherKey)?.has(id))other.set(id,b)}out.set(otherKey,other);
+ const other=out.get(otherKey)||new Map();for(const [id,b] of bookById){if(classified.has(id))other.delete(id);else other.set(id,b)}out.set(otherKey,other);
  return out
 }
 function categoryBooks(name,index=categoryIndex()){return [...(index.get(categoryKey(name))?.values()||[])]}
 function categoryLabelsForBook(b){const id=String(b.id),keys=autoCategoryKeys(b),manual=manualCategoryMap();for(const [key,ids] of Object.entries(data.categoryExclusions||{}))if(Array.isArray(ids)&&ids.map(String).includes(id))keys.delete(categoryKey(key));for(const [key,ids] of manual)if(ids.has(id))keys.add(key);return categoryNames().filter(n=>keys.has(categoryKey(n))&&categoryKey(n)!=='egyeb')}
-function categories(){
+function changeCategory(source,target,mode){
+ const key=categoryKey(source),dest=String(target||'').trim(),destKey=categoryKey(dest),names=categoryNames();
+ if(!key||key==='egyeb'||!names.some(n=>categoryKey(n)===key))throw Error('Ez a kategória nem módosítható.');
+ if(mode!=='delete'){
+  if(!destKey||destKey==='egyeb'||dest.length>40&&mode==='rename')throw Error('Adj meg érvényes kategórianevet.');
+  const exists=names.some(n=>categoryKey(n)===destKey);
+  if(mode==='rename'&&destKey!==key&&exists)throw Error('Már létezik ilyen kategória. Használd az összevonást.');
+  if(mode==='merge'&&(!exists||destKey===key))throw Error('Válassz másik kategóriát.');
+ }
+ const previous={categoryRules:data.categoryRules,categoryAssignments:data.categoryAssignments,categoryExclusions:data.categoryExclusions,customCategories:data.customCategories};
+ const members=new Set(categoryBooks(source).map(b=>String(b.id)));
+ const rules=Object.assign(Object.create(null),data.categoryRules||{}),assignments=Object.create(null),exclusions=Object.create(null);
+ for(const [n,ids] of Object.entries(data.categoryAssignments||{})){
+  if(categoryKey(categoryRoute(n))===key){if(Array.isArray(ids))for(const id of ids)members.add(String(id));continue;}
+  assignments[n]=ids;
+ }
+ for(const [n,ids] of Object.entries(data.categoryExclusions||{}))exclusions[n]=Array.isArray(ids)?ids.slice():[];
+ let custom=(data.customCategories||[]).filter(n=>categoryKey(categoryRoute(n))!==key);
+ if(mode==='delete'){rules[key]=null}
+ else{
+  // A previously hidden/redirected destination becomes a new explicit name.
+  if(mode==='rename'&&destKey!==key)delete rules[destKey];
+  rules[key]=dest;
+  if(mode==='rename'&&!custom.some(n=>categoryKey(n)===destKey))custom.push(dest);
+  const targetIds=new Set(members);
+  for(const n of Object.keys(assignments))if(categoryKey(categoryRoute(n))===destKey){if(Array.isArray(assignments[n]))for(const id of assignments[n])targetIds.add(String(id));delete assignments[n]}
+  assignments[dest]=[...targetIds];
+  for(const n of Object.keys(exclusions))if(categoryKey(n)===destKey)exclusions[n]=exclusions[n].filter(id=>!targetIds.has(String(id)));
+ }
+ data.categoryRules=rules;data.categoryAssignments=assignments;data.categoryExclusions=exclusions;data.customCategories=custom;
+ if(!ownSave()){Object.assign(data,previous);throw Error('A módosítást nem sikerült menteni.')}
+}
+function manageCategory(name){
+ const count=categoryBooks(name).length,choices=categoryNames().filter(n=>!['egyeb',categoryKey(name)].includes(categoryKey(n)));
+ show('Kategória kezelése','<button class="chip" id="manageCatBack">← Kategóriák</button><h3>'+esc(name)+' · '+count+' könyv</h3><section class="category-manage-panel"><label for="renameCat">✏ Átnevezés</label><input id="renameCat" maxlength="40" value="'+esc(name)+'"><button class="chip" id="renameCatSave">Név mentése</button></section><section class="category-manage-panel"><label for="mergeCat">🔄 Összevonás másik kategóriával</label><select id="mergeCat"><option value="">Válassz kategóriát</option>'+choices.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('')+'</select><button class="chip" id="mergeCatSave">Összevonás</button></section><section class="category-manage-panel"><p class="note">A törlés csak a kategóriát távolítja el. A könyvek megmaradnak a többi kategóriájukban, vagy az Egyéb kategóriába kerülnek.</p><button class="chip pink" id="deleteCat">🗑 Kategória törlése</button></section><p id="manageCatStatus" role="status" class="note"></p>');
+ $('manageCatBack').onclick=()=>categories();
+ const run=(mode,target)=>{try{changeCategory(name,target,mode);categories(mode==='delete'?'Kategória törölve.':mode==='merge'?'Kategóriák összevonva.':'Kategória átnevezve.')}catch(e){$('manageCatStatus').textContent=e.message}};
+ $('renameCatSave').onclick=()=>run('rename',$('renameCat').value);
+ $('mergeCatSave').onclick=()=>{const dest=$('mergeCat').value;if(!dest){$('manageCatStatus').textContent='Válassz kategóriát.';return}if(confirm('Összevonod a(z) „'+name+'” kategóriát a(z) „'+dest+'” kategóriával?'))run('merge',dest)};
+ $('deleteCat').onclick=()=>{if(confirm('Biztosan törlöd a(z) „'+name+'” kategóriát? A könyvek nem törlődnek.'))run('delete','')};
+}
+function categories(message=''){
  const names=categoryNames(),index=categoryIndex();
- show('Kategóriák','<input id="catQuery" type="search" placeholder="Kategória keresése" aria-label="Kategória keresése"><div class="add-category"><input id="newCat" maxlength="40" placeholder="Saját kategória neve" aria-label="Saját kategória neve"><button class="chip pink" id="addCat">+ Hozzáadás</button></div><div id="categoryGrid" class="category-grid"></div>');
+ show('Kategóriák',(message&&typeof message==='string'?'<p class="other-moved" role="status">'+esc(message)+'</p>':'')+'<input id="catQuery" type="search" placeholder="Kategória keresése" aria-label="Kategória keresése"><div class="add-category"><input id="newCat" maxlength="40" placeholder="Saját kategória neve" aria-label="Saját kategória neve"><button class="chip pink" id="addCat">+ Hozzáadás</button></div><div id="categoryGrid" class="category-grid"></div>');
  const q=$('catQuery'),grid=$('categoryGrid');
- const draw=()=>{const v=categoryKey(q.value);grid.innerHTML=names.filter(n=>categoryKey(n).includes(v)).map(n=>'<button class="cat" data-cat="'+esc(n)+'"><span>'+esc(n)+'</span><small>'+categoryBooks(n,index).length+' ▸</small></button>').join('');grid.querySelectorAll('[data-cat]').forEach(x=>x.onclick=()=>showCategory(x.dataset.cat))};
+ const draw=()=>{const v=categoryKey(q.value);grid.innerHTML=names.filter(n=>categoryKey(n).includes(v)).map(n=>'<div class="category-cell"><button class="cat" data-cat="'+esc(n)+'"><span>'+esc(n)+'</span><small>'+categoryBooks(n,index).length+' ▸</small></button>'+(categoryKey(n)==='egyeb'?'':'<button type="button" class="category-tools" data-manage-cat="'+esc(n)+'" aria-label="Kategória kezelése: '+esc(n)+'" title="Kategória kezelése">✏</button>')+'</div>').join('');grid.querySelectorAll('[data-cat]').forEach(x=>x.onclick=()=>showCategory(x.dataset.cat));grid.querySelectorAll('[data-manage-cat]').forEach(x=>x.onclick=()=>manageCategory(x.dataset.manageCat))};
  q.oninput=draw;draw();
- $('addCat').onclick=()=>{const n=$('newCat').value.trim();if(!n)return;if(names.some(x=>categoryKey(x)===categoryKey(n))){$('newCat').setCustomValidity('Ez a kategória már létezik.');$('newCat').reportValidity();return}$('newCat').setCustomValidity('');data.customCategories.push(n);save();categories()};
+ $('addCat').onclick=()=>{const n=$('newCat').value.trim();if(!n)return;if(names.some(x=>categoryKey(x)===categoryKey(n))){$('newCat').setCustomValidity('Ez a kategória már létezik.');$('newCat').reportValidity();return}$('newCat').setCustomValidity('');const key=categoryKey(n),prev=data.categoryRules,oldCustom=data.customCategories;const rules=Object.assign(Object.create(null),prev||{});
+ if(Object.prototype.hasOwnProperty.call(rules,key)&&!confirm('Ez korábban törölt vagy összevont név. Újra engedélyezed? A hozzá tartozó importált címkék ismét megjelenhetnek.'))return;
+ delete rules[key];data.categoryRules=rules;data.customCategories=[...(oldCustom||[]),n];if(!ownSave()){data.categoryRules=prev;data.customCategories=oldCustom;alert('A kategóriát nem sikerült menteni.');return}categories('Új kategória létrehozva.')};
  $('newCat').oninput=e=>e.target.setCustomValidity('');
 }
-function showCategory(name,message=''){const other=categoryKey(name)==='egyeb',list=categoryBooks(name),count=other?'<p class="note">'+list.length+' besorolásra váró könyv</p>':'';show(name,'<button class="chip" id="backCats">← Kategóriák</button>'+count+(message?'<p class="other-moved" role="status">'+esc(message)+'</p>':'')+'<div class="list">'+(list.length?list.map(b=>row(b,'uncategorized')).join(''):'<p>Ebben a kategóriában még nincs könyv.</p>')+'</div><button class="chip pink" id="assignCat">Könyvek hozzárendelése</button>');$('backCats').onclick=categories;$('assignCat').onclick=()=>assignCategory(name);bindRows(()=>showCategory(name));$('body').querySelectorAll('[data-move-book]').forEach(x=>x.onclick=()=>chooseBookCategory(x.dataset.moveBook,name))}
+function showCategory(name,message=''){const other=categoryKey(name)==='egyeb',list=categoryBooks(name),count=other?'<p class="note">'+list.length+' besorolásra váró könyv</p>':'';show(name,'<button class="chip" id="backCats">← Kategóriák</button>'+count+(message?'<p class="other-moved" role="status">'+esc(message)+'</p>':'')+'<div class="list">'+(list.length?list.map(b=>row(b,'uncategorized')).join(''):'<p>Ebben a kategóriában még nincs könyv.</p>')+'</div><button class="chip pink" id="assignCat">Könyvek hozzárendelése</button>');$('backCats').onclick=()=>categories();$('assignCat').onclick=()=>assignCategory(name);bindRows(()=>showCategory(name));$('body').querySelectorAll('[data-move-book]').forEach(x=>x.onclick=()=>chooseBookCategory(x.dataset.moveBook,name))}
 function moveOtherBook(id,target,source){id=String(id);const b=books.find(book=>String(book.id)===id),targetKey=categoryKey(target),name=categoryNames().find(n=>categoryKey(n)===targetKey);if(!b||!name||targetKey==='egyeb')throw Error('Válassz érvényes kategóriát.');
  const sourceKey=categoryKey(source);
  const previousAssignments=data.categoryAssignments,previousExclusions=data.categoryExclusions,assignments=Object.create(null),exclusions=Object.create(null),selected=new Set();
@@ -2454,7 +2507,7 @@ function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prot
  for(const b of v.books){if(!backupObject(b)||typeof b.id!=='string'||!b.id||b.id===BACKUP_CATALOG_ID||b.id===FOLDER_RECORD_ID||b.id.startsWith(FOLDER_COVER_PREFIX)||b.id.startsWith(TRASH_PREFIX)||typeof b.title!=='string'||!b.title.trim()||ids.has(b.id))throw Error('Hibás vagy ismétlődő könyvadat a mentésben.');ids.add(b.id)}
  for(const m of v.metadata)if(!backupObject(m)||typeof m.title!=='string'||!m.title.trim()||typeof m.key!=='string'||m.key!==detailKey(m.title,m.author))throw Error('Hibás Calibre-metaadat a mentésben.');
  if(v.manualCovers!=null){if(!Array.isArray(v.manualCovers))throw Error('Hibás saját borítók a mentésben.');const seen=new Set();for(const r of v.manualCovers){if(!validManualCover(r)||seen.has(r.bookId))throw Error('Hibás vagy ismétlődő saját borító a mentésben.');seen.add(r.bookId)}}
- const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats','bookFileFormats','readingStatuses','yearGoals','readingExtras'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
+ const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','categoryRules','bookFormats','bookFileFormats','readingStatuses','yearGoals','readingExtras'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
  if(state.removedBooks!=null&&(!Array.isArray(state.removedBooks)||normalizeRemovedBooks(state.removedBooks).length!==state.removedBooks.length))throw Error('Hibás Lomtár a mentésben.');
  if(state.purgedBookIds!=null&&(!Array.isArray(state.purgedBookIds)||normalizePurgedBookIds(state.purgedBookIds).length!==state.purgedBookIds.length))throw Error('Hibás végleges törlési lista a mentésben.');
  if(v.libraryTrash!=null){
