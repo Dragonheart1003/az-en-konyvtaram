@@ -636,6 +636,34 @@ function initBookGrid(){
 
 // A kiválasztott mappa könyvei csak fájlhivatkozások, nem másolatok.
 const FOLDER_RECORD_ID='__konyvespolcom_local_folder_v1__';
+const FOLDER_COVER_PREFIX='__konyvespolcom_folder_cover_v1__:';
+const FOLDER_COVER_MAX=24000; // bounded JPEG data URL, independent IndexedDB record per book
+function folderThumbnail(value){return typeof value==='string'&&value.length<=FOLDER_COVER_MAX&&/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(value)?value:''}
+function folderCoverKey(id){return FOLDER_COVER_PREFIX+String(id)}
+async function compactFolderCover(blob){
+ let bitmap=null,url=null;
+ try{
+  try{if(typeof createImageBitmap==='function')bitmap=await createImageBitmap(blob)}catch(_){}
+  if(!bitmap){
+   url=URL.createObjectURL(blob);
+   bitmap=await new Promise((ok,no)=>{const img=new Image();img.onload=()=>ok(img);img.onerror=()=>no(Error('Hibás borítókép'));img.src=url});
+  }
+  const w=bitmap.naturalWidth||bitmap.width,h=bitmap.naturalHeight||bitmap.height;
+  if(!w||!h)throw Error('Üres borítókép');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('A borító kicsinyítése nem támogatott');
+  for(const [width,height] of [[220,330],[180,270],[140,210],[96,144],[64,96]]){
+   const ratio=Math.min(1,width/w,height/h);
+   canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   for(const quality of [.84,.70,.55]){
+    const jpg=folderThumbnail(canvas.toDataURL('image/jpeg',quality));
+    if(jpg)return jpg;
+   }
+  }
+  return '';
+ }catch(e){return ''}finally{if(bitmap&&typeof bitmap.close==='function')bitmap.close();if(url)URL.revokeObjectURL(url)}
+}
 const TRASH_PREFIX='__konyvespolcom_library_trash__:';
 let folderRows=[],folderHandle=null,folderName='',folderBusy=false,folderConnected=false,folderCoverURLs=new Set(),folderTargetId=null,folderTargetView='home',folderStatus='';
 const identityPairs=new Set();
@@ -1039,6 +1067,7 @@ async function purgeStoredTrash(items,ids){
    for(const key of keys)st.delete(key);
    for(const id of ids){
     if(id===FOLDER_RECORD_ID||id===BACKUP_CATALOG_ID||id.startsWith(TRASH_PREFIX))continue;
+    if(id.startsWith('folder:'))st.delete(folderCoverKey(id));
     const req=st.get(id);
     req.onsuccess=()=>{try{const row=req.result;if(row&&row.file&&String(row.id)===id){deletedFiles++;bytes+=Number(row.file.size)||0;st.delete(id)}}catch(e){fail(e)}};
    }
@@ -1079,6 +1108,7 @@ async function purgeTrashEntries(keys){
  try{deleted=await purgeStoredTrash(items,ids)}
  catch(e){rollback();if(!ownSave())throw Error('A törlés nem fejeződött be, a Lomtár állapotát ellenőrizd.');throw Error('A végleges törlés nem sikerült. A Lomtár adatai megmaradtak.')}
  fileBooks=fileBooks.filter(b=>!ids.has(String(b.id)));
+ folderRows=folderRows.filter(b=>!ids.has(String(b.id)));
  metaBooks=metaBooks.filter(b=>!ids.has(String(b.id)));
  for(const id of ids)docCache.delete(id);
  if(selected&&ids.has(String(selected.id))){selected=null;activeDoc=null;detailLoadToken++;bookLoadToken++}
@@ -1664,24 +1694,58 @@ function parseFolderOPF(text){
  }
  return {...m,...series,isbn}
 }
-async function makeFolderBook(group,urls){
+async function makeFolderBook(group,urls,oldCovers){
  const file=await group.book.getFile(),format=folderExt(group.book.path);
  let m={},opfProblem=false;
  if(group.opf){try{const f=await group.opf.getFile();if(f.size>2*1024*1024)throw Error('Túl nagy OPF');m=parseFolderOPF(await f.text());if(!m.title)opfProblem=true}catch(e){opfProblem=true}}else opfProblem=true;
- let cover='';if(group.cover){try{const c=await group.cover.getFile();const ext=folderExt(group.cover.path);const mime=ext==='jpg'||ext==='jpeg'?'image/jpeg':ext==='png'?'image/png':'image/webp';cover=URL.createObjectURL(c.type.startsWith('image/')?c:c.slice(0,c.size,mime));urls.add(cover)}catch(e){}}
  // Use the relative book path, never a random ID: notes survive a reconnect.
  const path=group.book.path;
  // Prefer a stable path stem so switching between a matching EPUB and PDF preserves identity.
  const id='folder:'+encodeURIComponent(path.replace(/\.(epub|pdf)$/i,''));
- return {id,title:m.title||folderBase(path),author:m.author||'',isbn:m.isbn||'',genre:m.tags?.[0]||'Egyéb',tags:m.tags||[],pages:m.pages||0,description:m.description||'',series:m.series||'',vol:m.vol||'',format,cover,file,folderBacked:true,folderFile:true,addedAt:new Date(file.lastModified||0).toISOString(),status:'unread',demo:false,opfProblem}
+ const old=oldCovers?.get(id);
+ let cover='',coverStamp='';
+ if(group.cover){
+  try{
+   const c=await group.cover.getFile(),ext=folderExt(group.cover.path),mime=ext==='jpg'||ext==='jpeg'?'image/jpeg':ext==='png'?'image/png':'image/webp';
+   coverStamp=JSON.stringify([group.cover.path,c.size,c.lastModified||0]);
+   const blob=c.type.startsWith('image/')?c:c.slice(0,c.size,mime);
+   cover=old?.coverStamp===coverStamp?folderThumbnail(old.cover):'';
+   if(!cover)cover=await compactFolderCover(blob);
+   if(!cover){
+    const previous=folderThumbnail(old?.cover);
+    if(previous){cover=previous;coverStamp=old.coverStamp||''}
+    else{cover=URL.createObjectURL(blob);urls.add(cover)}
+   }
+  }catch(e){cover=folderThumbnail(old?.cover);coverStamp=cover?old.coverStamp||'':''}
+ }
+ return {id,coverStamp,title:m.title||folderBase(path),author:m.author||'',isbn:m.isbn||'',genre:m.tags?.[0]||'Egyéb',tags:m.tags||[],pages:m.pages||0,description:m.description||'',series:m.series||'',vol:m.vol||'',format,cover,file,folderBacked:true,folderFile:true,addedAt:new Date(file.lastModified||0).toISOString(),status:'unread',demo:false,opfProblem}
 }
 function setFolderStatus(message){folderStatus=message;const el=$('folderProgress');if(el)el.textContent=message}
 function folderSnapshot(rows){const purged=purgedIds();return rows.filter(b=>!purged.has(String(b.id))).map(b=>{const {file,cover,folderFile,opfProblem,...metadata}=b;return {...metadata,cover:'',folderBacked:true}})}
 async function storeFolderCatalog(rows,handle,name){
  await readerStartup;readerDB=readerDB||await getReaderDB();
- const record={id:FOLDER_RECORD_ID,name,catalog:folderSnapshot(rows)};
- // Directory handles can be cloned in supported desktop browsers. If not, save only the catalog.
- try{await dbPut(handle?{...record,handle}:record);return true}catch(e){try{await dbPut(record);return !handle}catch(err){return false}}
+ const catalog=folderSnapshot(rows),record={id:FOLDER_RECORD_ID,name,catalog};
+ const allowed=new Set(catalog.map(b=>String(b.id))),cached=new Map();
+ for(const b of rows){const cover=folderThumbnail(b.cover);if(allowed.has(String(b.id))&&cover){const id=folderCoverKey(b.id);cached.set(id,{id,kind:'folderCover',cover,stamp:b.coverStamp||''})}}
+ // Catalog + compact covers are committed together; no EPUB/PDF file is copied.
+ // Separate records keep this scalable as the number of books increases.
+ const write=withHandle=>new Promise((ok,no)=>{
+  const tx=readerDB.transaction('books','readwrite'),st=tx.objectStore('books');
+  let error;
+  tx.oncomplete=ok;tx.onerror=()=>no(error||tx.error);tx.onabort=()=>no(error||tx.error);
+  try{
+   st.put(withHandle?{...record,handle}:record);
+   const get=st.getAllKeys();
+   get.onsuccess=()=>{try{
+    for(const key of get.result)if(typeof key==='string'&&key.startsWith(FOLDER_COVER_PREFIX)&&!cached.has(key))st.delete(key);
+    for(const value of cached.values())st.put(value);
+   }catch(e){error=e;tx.abort()}};
+  }catch(e){error=e;try{tx.abort()}catch(_){}}
+ });
+ try{await write(!!handle);return true}catch(e){
+  if(handle&&e?.name==='DataCloneError'){try{await write(false);return false}catch(_){}}
+  console.warn('Könyvmappa borítóinak mentése:',e);return false
+ }
 }
 function updateFolderUI(){const summary=$('folderSummary');if(summary)summary.textContent=folderName?(folderConnected?'Csatlakoztatva: ':'Korábbi mappa: ')+folderName+' • '+folderRows.length+' könyv':'Még nincs kiválasztott könyvmappa.'}
 async function scanAndAttachFolder(entriesOrPromise,name,handle=null,{quiet=false}={}){
@@ -1691,21 +1755,23 @@ async function scanAndAttachFolder(entriesOrPromise,name,handle=null,{quiet=fals
  try{
   const entries=await entriesOrPromise,groups=folderGroups(entries);
   if(!groups.length)throw Error('Nem találtam EPUB vagy PDF könyvet a kiválasztott mappában vagy az almappáiban. A korábbi mappát megtartottam.');
-  let count=0,done=0,errors=0,opfMissing=0;const rows=new Array(groups.length);
-  const workers=Array.from({length:Math.min(8,groups.length)},async()=>{while(true){const i=count++;if(i>=groups.length)return;try{const row=await makeFolderBook(groups[i],urls);rows[i]=row;if(row.opfProblem)opfMissing++}catch(e){errors++}if((++done)%25===0||done===groups.length)setFolderStatus('Könyvek beolvasása: '+done+' / '+groups.length)}});
+  let count=0,done=0,errors=0,opfMissing=0;const rows=new Array(groups.length),oldCovers=new Map(folderRows.map(b=>[b.id,b]));
+  const workers=Array.from({length:Math.min(8,groups.length)},async()=>{while(true){const i=count++;if(i>=groups.length)return;try{const row=await makeFolderBook(groups[i],urls,oldCovers);rows[i]=row;if(row.opfProblem)opfMissing++}catch(e){errors++}if((++done)%25===0||done===groups.length)setFolderStatus('Könyvek beolvasása: '+done+' / '+groups.length)}});
   await Promise.all(workers);
   const valid=rows.filter(Boolean);if(!valid.length)throw Error('Nem tudtam megnyitni a könyvfájlokat. A korábbi mappát megtartottam.');
   await readerStartup;
   for(const url of folderCoverURLs)URL.revokeObjectURL(url);
   folderCoverURLs=urls;didAttach=true;folderRows=valid;folderName=name;folderHandle=handle;folderConnected=true;
-  // Do not write File, Blob, or cover object URLs to IndexedDB.
+  // Only compact thumbnail images and metadata are persisted, never the source EPUB/PDF.
   const remembered=await storeFolderCatalog(valid,handle,name);
   docCache.clear();mergeCatalog();updateFolderUI();
   const linkedCount=books.filter(b=>b.linkedLibraryId!=null&&b.folderBacked&&b.file).length;
   let message=valid.length+' könyv a mappából, '+linkedCount+' összekapcsolva a Könyvtárral.';
   if(opfMissing)message+=' '+opfMissing+' könyvnél hiányos vagy hibás az OPF.';
   if(errors)message+=' '+errors+' fájlt nem sikerült beolvasni.';
-  if(!remembered)message+=' A böngésző nem tudta tartósan megjegyezni a mappát.';
+  const excluded=purgedIds(),savedCoverCount=valid.filter(b=>!excluded.has(String(b.id))&&folderThumbnail(b.cover)).length;
+  if(remembered)message+=' '+savedCoverCount+' borító elmentve a következő megnyitáshoz.';
+  else message+=' A mappa vagy a borítók tartós mentése nem sikerült; a korábbi tárolt adatok megmaradtak.';
   if(!handle)message+=' Újranyitáskor szükség lehet a mappa ismételt kiválasztására.';
   setFolderStatus(message);
   if(!quiet&&folderTargetId){const b=books.find(b=>b.id===folderTargetId||b.folderSourceId===folderTargetId);if(b&&b.file){const btn=$('folderContinue');if(btn){btn.hidden=false;btn.onclick=()=>{dismiss();if(folderTargetView==='overview')openBookOverview(b.id);else openBookDetail(b.id)}}}}
@@ -1731,7 +1797,7 @@ async function reconnectFolder(){
 }
 async function autoConnectFolder(){
  if(folderBusy||!folderHandle||folderConnected)return;
- try{if(await folderHandle.queryPermission({mode:'read'})==='granted')await scanAndAttachFolder(scanFolderEntries(folderHandle),folderHandle.name,folderHandle,{quiet:true});else setFolderStatus('A korábbi könyvmappához újra engedélyt kell adnod.')}
+ try{if(await folderHandle.queryPermission({mode:'read'})==='granted')await scanAndAttachFolder(scanFolderEntries(folderHandle),folderHandle.name,folderHandle,{quiet:true});else setFolderStatus('A könyvek olvasásához és a borítók frissítéséhez újra engedélyt kell adnod. A már elmentett borítók ettől függetlenül megjelennek.')}
  catch(e){setFolderStatus('A korábbi könyvmappa nem elérhető. Válaszd ki újra.')}
 }
 function openFolderMenu(){
@@ -1746,7 +1812,7 @@ $('localBookFolder').onchange=e=>{
  scanAndAttachFolder(Promise.resolve(entries),name,null)
 };
 
-async function initReaderFiles(){try{readerDB=await getReaderDB();const allStored=await dbAll('books'),catalog=allStored.find(b=>b.id===BACKUP_CATALOG_ID);if(catalog&&Array.isArray(catalog.catalog))metaBooks=catalog.catalog;const folderRecord=allStored.find(b=>b.id===FOLDER_RECORD_ID);if(folderRecord){folderName=String(folderRecord.name||'');folderHandle=folderRecord.handle||null;if(Array.isArray(folderRecord.catalog)&&!folderConnected)folderRows=folderRecord.catalog.map(b=>({...b,folderBacked:true,cover:persistentCover(b.cover)}));}const stored=allStored.filter(b=>b.file).sort((a,b)=>(b.added||0)-(a.added||0));fileBooks=stored.map(fileBook);mergeCatalog();for(const b of stored){if(b.format!=='epub'||(b.seriesMetaChecked&&b.detailMetaChecked&&b.categoryMetaChecked))continue;try{const m=await epubMeta(b.file,!b.cover);const updated={...b,cover:b.cover||m.cover,pages:bookPageCount(b.pages)||m.pages,description:b.description||m.description,detailMetaChecked:true,categoryMetaChecked:true,series:b.series||m.series,vol:String(b.vol??'').trim()||m.vol,tags:uniqueTags([...tagList(b.tags),...m.tags]),seriesMetaChecked:true};await dbPut(updated);fileBooks=fileBooks.map(f=>f.id===String(b.id)?fileBook(updated):f)}catch(e){console.warn('Sorozatadatok:',e.message)}}mergeCatalog();const oldNotes=await dbAll('notes');for(const n of oldNotes){const b=books.find(x=>x.title===n.book);if(!b)continue;const list=data.entries[b.id]||[];if(!list.some(x=>x.id==='old:'+n.id)){list.push({id:'old:'+n.id,type:n.type||'Jegyzet',title:'',text:n.text||'',chapter:n.chapter||'',page:n.page||0});data.entries[b.id]=list}}ownSave()}catch(e){console.warn(e.message)}}
+async function initReaderFiles(){try{readerDB=await getReaderDB();const allStored=await dbAll('books'),catalog=allStored.find(b=>b.id===BACKUP_CATALOG_ID);if(catalog&&Array.isArray(catalog.catalog))metaBooks=catalog.catalog;const folderRecord=allStored.find(b=>b.id===FOLDER_RECORD_ID);if(folderRecord){folderName=String(folderRecord.name||'');folderHandle=folderRecord.handle||null;if(Array.isArray(folderRecord.catalog)&&!folderConnected){const cached=new Map(allStored.filter(b=>b.kind==='folderCover'&&typeof b.id==='string'&&b.id.startsWith(FOLDER_COVER_PREFIX)).map(b=>[b.id,b]));folderRows=folderRecord.catalog.map(b=>{const c=cached.get(folderCoverKey(b.id));return {...b,folderBacked:true,cover:folderThumbnail(c?.cover)||persistentCover(b.cover),coverStamp:c?.stamp||b.coverStamp||''}});}}const stored=allStored.filter(b=>b.file).sort((a,b)=>(b.added||0)-(a.added||0));fileBooks=stored.map(fileBook);mergeCatalog();for(const b of stored){if(b.format!=='epub'||(b.seriesMetaChecked&&b.detailMetaChecked&&b.categoryMetaChecked))continue;try{const m=await epubMeta(b.file,!b.cover);const updated={...b,cover:b.cover||m.cover,pages:bookPageCount(b.pages)||m.pages,description:b.description||m.description,detailMetaChecked:true,categoryMetaChecked:true,series:b.series||m.series,vol:String(b.vol??'').trim()||m.vol,tags:uniqueTags([...tagList(b.tags),...m.tags]),seriesMetaChecked:true};await dbPut(updated);fileBooks=fileBooks.map(f=>f.id===String(b.id)?fileBook(updated):f)}catch(e){console.warn('Sorozatadatok:',e.message)}}mergeCatalog();const oldNotes=await dbAll('notes');for(const n of oldNotes){const b=books.find(x=>x.title===n.book);if(!b)continue;const list=data.entries[b.id]||[];if(!list.some(x=>x.id==='old:'+n.id)){list.push({id:'old:'+n.id,type:n.type||'Jegyzet',title:'',text:n.text||'',chapter:n.chapter||'',page:n.page||0});data.entries[b.id]=list}}ownSave()}catch(e){console.warn(e.message)}}
 $('actualBookFile').onchange=async e=>{const pickedFormat=e.target.dataset.bookFormat||'all',picked=[...e.target.files],files=picked.filter(f=>pickedFormat==='all'||f.name.toLowerCase().endsWith('.'+pickedFormat));e.target.value='';if(!files.length){if(picked.length)statusText('Válassz megfelelő formátumú könyvfájlt.');return}const sourceView=currentView,target=(sourceView==='overview'||sourceView==='bookdetail')&&files.length===1?selected:null;let imported=[];for(const file of files){try{const format=file.name.split('.').pop().toLowerCase();if(!['epub','pdf'].includes(format))continue;let title=file.name.replace(/\.(epub|pdf)$/i,''),author='',cover='',series='',vol='',tags=[],pages=0,description='',seriesMetaChecked=false,detailMetaChecked=false,categoryMetaChecked=false;if(format==='epub'){try{const m=await epubMeta(file);title=m.title;author=m.author;cover=m.cover;series=m.series;vol=m.vol;tags=m.tags;pages=m.pages;description=m.description;seriesMetaChecked=true;detailMetaChecked=true;categoryMetaChecked=true}catch(err){console.warn(err.message)}}const b={id:target&&!target.demo?target.id:mkID(),title:target&&!target.demo?target.title:title,author:author||target?.author||'',format,file,cover:cover||target?.cover||'',genre:target?.genre||'Egyéb',pages:bookPageCount(target?.pages)||pages,description:target?.description||description,detailMetaChecked,categoryMetaChecked,series:target?.series||series,vol:target?.vol||vol,tags:uniqueTags([...tagList(target?.tags),...tags]),seriesMetaChecked,added:Date.now()};if(!readerDB)try{readerDB=await getReaderDB()}catch(e){}if(readerDB){try{await dbPut(b)}catch(e){console.warn('Nem sikerült tartósan menteni.',e.message)}}fileBooks=[fileBook(b),...fileBooks.filter(x=>x.id!==b.id)];docCache.delete(b.id);imported.push(b)}catch(err){console.warn(err.message)}}mergeCatalog();if(imported.length){dismiss();if(target){const matched=books.find(b=>b.id===target.id)||books.find(b=>b.title===imported[0].title);if(matched){if(sourceView==='bookdetail')openBookDetail(matched.id);else openBookOverview(matched.id)}else renderPage('home')}else renderPage('home')}else statusText('Nem sikerült könyvfájlt beolvasni.')};
 // Actual reading statistics (demo pages do not count).
 // Dates and reading sessions belong to their actual calendar year.
@@ -1894,7 +1960,7 @@ const BACKUP_FILE_LIMIT=100*1024*1024;
 function backupCatalogBook(b){const {file,demo,folderFile,...meta}=b;return {...meta,cover:persistentCover(b.cover),id:String(b.id),title:String(b.title||'Könyv'),author:String(b.author||''),demo:false}}
 function backupObject(v){return v&&typeof v==='object'&&!Array.isArray(v)}
 function parseReaderBackup(raw){const v=JSON.parse(raw,(k,x)=>['__proto__','prototype','constructor'].includes(k)?undefined:x);if(!backupObject(v)||v.kind!==BACKUP_KIND||v.version!==1||!backupObject(v.state)||!Array.isArray(v.books)||!Array.isArray(v.metadata)||!Array.isArray(v.files))throw Error('Ez nem Az én könyvespolcom megfelelő JSON-mentése.');const ids=new Set();
- for(const b of v.books){if(!backupObject(b)||typeof b.id!=='string'||!b.id||b.id===BACKUP_CATALOG_ID||b.id.startsWith(TRASH_PREFIX)||typeof b.title!=='string'||!b.title.trim()||ids.has(b.id))throw Error('Hibás vagy ismétlődő könyvadat a mentésben.');ids.add(b.id)}
+ for(const b of v.books){if(!backupObject(b)||typeof b.id!=='string'||!b.id||b.id===BACKUP_CATALOG_ID||b.id===FOLDER_RECORD_ID||b.id.startsWith(FOLDER_COVER_PREFIX)||b.id.startsWith(TRASH_PREFIX)||typeof b.title!=='string'||!b.title.trim()||ids.has(b.id))throw Error('Hibás vagy ismétlődő könyvadat a mentésben.');ids.add(b.id)}
  for(const m of v.metadata)if(!backupObject(m)||typeof m.title!=='string'||!m.title.trim()||typeof m.key!=='string'||m.key!==detailKey(m.title,m.author))throw Error('Hibás Calibre-metaadat a mentésben.');
  const state=v.state;for(const k of ['history','entries','marks','dailyLog','finished','finishedDemo','unfinished','positions','categoryAssignments','categoryExclusions','bookFormats','readingStatuses','yearGoals'])if(state[k]!=null&&!backupObject(state[k]))throw Error('Hibás mentett adat: '+k);for(const k of ['favs','customCategories'])if(!Array.isArray(state[k]))throw Error('Hibás mentett lista: '+k);
  if(state.removedBooks!=null&&(!Array.isArray(state.removedBooks)||normalizeRemovedBooks(state.removedBooks).length!==state.removedBooks.length))throw Error('Hibás Lomtár a mentésben.');
