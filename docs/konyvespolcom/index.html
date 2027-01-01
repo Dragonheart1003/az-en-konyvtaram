@@ -394,7 +394,7 @@ input[type=search],select{width:100%;padding:11px;border:1px solid #ba9b69;borde
 #readingDateInput{width:100%;padding:11px;border:1px solid #b79b70;border-radius:8px;background:#fffaf0;margin:6px 0 10px;color:#345a41;min-height:44px}
 @media(min-width:850px) and (orientation:landscape){#bookGridSearch{max-width:520px}}
 @media(max-width:470px){#bookGridFilter{flex:1 1 120px;min-height:35px;font-size:13px;padding:7px} .book-grid-special{flex:1 1 auto}.book-grid-special button{flex:1 1 auto;min-height:35px;padding:6px 8px}#bookGridCount{margin-left:auto}}
-.manual-cover-preview{display:grid;place-items:center;min-height:84px;max-height:210px;margin:6px 0 12px;border:1px solid #c5aa78;border-radius:8px;background:#efe4cc;color:#765632}.manual-cover-preview img{max-width:100%;max-height:200px;object-fit:contain;display:block;margin:4px}#manualCoverFile{display:block;width:100%;max-width:100%;margin:8px 0;font:inherit;color:#47321f}
+.manual-cover-preview{display:grid;place-items:center;min-height:84px;max-height:210px;margin:6px 0 12px;border:1px solid #c5aa78;border-radius:8px;background:#efe4cc;color:#765632}.manual-cover-preview img{max-width:100%;max-height:200px;object-fit:contain;display:block;margin:4px}#manualCoverFile,#manualCoverURL{display:block;width:100%;max-width:100%;margin:8px 0;font:inherit;color:#47321f}#manualCoverURL{padding:10px;border:1px solid #c5aa78;border-radius:8px;background:#fff9ed}
 </style></head>
 <body>
 <main id="home" class="page" aria-label="Az én könyvespolcom">
@@ -569,7 +569,7 @@ function showSurpriseBook(excludeId){
  const b=randomUnreadBook(excludeId);
  if(!b){show('✨ Lepj meg!','<p>Jelenleg nincs olvasatlan könyv a Könyvespolcodon.</p>');return}
  const cover=detailsOf(b).cover;
- show('✨ Lepj meg!','<div class="surprise-book">'+(cover?'<img class="surprise-cover" alt="" src="'+esc(cover)+'">':'')+'<div><b>'+esc(b.title)+'</b><small>'+esc(b.author||'')+'</small>'+(b.series?'<small>'+esc(b.series+(b.vol?' – '+b.vol+'. kötet':''))+'</small>':'')+'</div></div><button type="button" id="surpriseOpen" class="chip pink">📖 Megnézem a könyvet</button><button type="button" id="surpriseAgain" class="chip">✨ Másikat kérek</button>');
+ show('✨ Lepj meg!','<div class="surprise-book">'+(cover?'<img class="surprise-cover" alt="" referrerpolicy="no-referrer" src="'+esc(cover)+'">':'')+'<div><b>'+esc(b.title)+'</b><small>'+esc(b.author||'')+'</small>'+(b.series?'<small>'+esc(b.series+(b.vol?' – '+b.vol+'. kötet':''))+'</small>':'')+'</div></div><button type="button" id="surpriseOpen" class="chip pink">📖 Megnézem a könyvet</button><button type="button" id="surpriseAgain" class="chip">✨ Másikat kérek</button>');
  $('surpriseOpen').onclick=()=>{rememberBookGrid();openBookDetail(b.id)};
  $('surpriseAgain').onclick=()=>showSurpriseBook(b.id);
  $('surpriseAgain').disabled=books.filter(x=>!x.demo&&x.status!=='wishlist'&&bookReadingState(x)==='unread').length<2
@@ -598,7 +598,7 @@ function makeGridBook(b){
  const cover=document.createElement('span');cover.className='grid-book-cover';
  const placeholder=document.createElement('span');placeholder.className='grid-book-placeholder';placeholder.textContent='📖';placeholder.setAttribute('aria-hidden','true');cover.append(placeholder);
  const url=detailsOf(b).cover;
- if(url){const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.onerror=()=>img.remove();img.src=url;cover.append(img)}
+ if(url){const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';applyCoverImage(img,b,url,()=>img.remove());cover.append(img)}
  if(bookReadingState(b)!=='unread'){const badge=document.createElement('span');badge.className='grid-book-status'+(isBookRead(b)?'':' reading');badge.textContent=isBookRead(b)?'Olvasott':'Olvasom';cover.append(badge)}
  const title=document.createElement('span');title.className='grid-book-title';title.textContent=b.title;
  const author=document.createElement('span');author.className='grid-book-author';author.textContent=b.author||'';
@@ -691,7 +691,7 @@ if(libraryTile){el.type='button';el.setAttribute('aria-label','Vissza a könyvt�
 if(addTile){el.type='button';el.setAttribute('aria-label','Könyv vagy könyvmappa hozzáadása');el.title='Könyv hozzáadása';el.innerHTML='<span class="add-book-art" aria-hidden="true"></span><span class="add-book-label"><span class="add-book-plus" aria-hidden="true">+</span><span>Könyv<br>hozzáadása</span></span>';const original=data.companionOriginal===true||!art.companionRestored;const pic=document.createElement('img');pic.className='add-book-picture'+(original?' original-crop':'');pic.alt='';pic.src=(original?art.companion:art.companionRestored).src;pic.decoding='async';el.querySelector('.add-book-art').append(pic);el.onclick=chooseBookFormat;scene.append(el);return}
 if(!book){el.innerHTML='<span>'+((i===2)?'Most olvasom':'Új könyv helye')+'</span>';scene.append(el);return}
 el.type='button';const read=isBookRead(book);el.setAttribute('aria-label',book.title+(read?' – Olvasott':i>=3?' – Új':i===2?' – Most olvasom':''));el.title=book.title;el.style.background=palette[i%palette.length].split(' traditional')[0];const mark=read?'<span class="badge-read">Olvasott</span>':i>=3?'<span class="badge-new">Új</span>':i===2?'<span class="badge-reading">Olvasom</span>':'';
-el.innerHTML='<span class="cover-symbol">✦</span><strong class="cover-title">'+esc(book.title)+'</strong><span class="cover-author">'+esc(book.author)+'</span>'+mark;const displayedCover=book.demo?book.cover:detailsOf(book).cover;if(displayedCover){const img=document.createElement('img');img.className='cover-img';img.alt=book.title+' borítója';img.src=displayedCover;img.onload=()=>el.classList.add('has-image');img.onerror=()=>{img.remove();el.classList.remove('has-image')};el.insertBefore(img,el.firstChild)}
+el.innerHTML='<span class="cover-symbol">✦</span><strong class="cover-title">'+esc(book.title)+'</strong><span class="cover-author">'+esc(book.author)+'</span>'+mark;const displayedCover=book.demo?book.cover:detailsOf(book).cover;if(displayedCover){const img=document.createElement('img');img.className='cover-img';img.alt=book.title+' borítója';img.onload=()=>el.classList.add('has-image');applyCoverImage(img,book,displayedCover,()=>{img.remove();el.classList.remove('has-image')});el.insertBefore(img,el.firstChild)}
 el.onclick=()=>openTOC(book.id);scene.append(el)})}if(homeMode==='books'&&currentView==='home')renderBookGrid(true)}
 const KEY='konyvespolcom_polc_toc_proba_v1';
 const linkedSite=/^https?:$/.test(location.protocol)&&/\/konyvespolcom\/(?:index\.html)?$/.test(location.pathname);
@@ -1417,7 +1417,43 @@ const docCache=new Map();
 const detailRecords=new Map(),manualCoverRecords=new Map();
 const MANUAL_COVER_PREFIX='__konyvespolcom_manual_cover_v1__:';
 function manualCoverKey(id){return MANUAL_COVER_PREFIX+encodeURIComponent(String(id))}
-function validManualCover(r){return !!r&&r.kind==='manualCover'&&typeof r.bookId==='string'&&r.bookId.length>0&&r.bookId.length<=8192&&r.key===manualCoverKey(r.bookId)&&!!folderThumbnail(r.cover)}
+function manualCoverURL(value){
+ if(typeof value!=='string')return '';
+ const v=value.trim();if(!v||v.length>8192||/[\u0000-\u0020\u007f]/.test(v))return '';
+ try{const u=new URL(v);if(u.protocol!=='https:'||u.username||u.password||!u.hostname)return '';return u.href.length<=8192?u.href:''}catch(e){return ''}
+}
+function manualCoverValue(value){return folderThumbnail(value)||manualCoverURL(value)}
+function validManualCover(r){return !!r&&r.kind==='manualCover'&&typeof r.bookId==='string'&&r.bookId.length>0&&r.bookId.length<=8192&&r.key===manualCoverKey(r.bookId)&&!!manualCoverValue(r.cover)}
+// If the external server permits CORS, save the compact image itself.
+// Otherwise show the validated external image without trying to read its pixels.
+async function prepareCoverURL(value){
+ const url=manualCoverURL(value);
+ if(!url)throw Error('Érvényes, https:// kezdetű közvetlen képcímet adj meg.');
+ const limit=30*1024*1024,controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+  if(!response.ok)throw Error('A kép nem érhető el.');
+  const size=Number(response.headers.get('content-length'))||0;
+  if(size>limit)throw Error('Túl nagy kép.');
+  let blob;
+  if(response.body?.getReader){
+   const reader=response.body.getReader(),chunks=[];let total=0;
+   try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){controller.abort();throw Error('Túl nagy kép.')}chunks.push(value)}}finally{reader.releaseLock()}
+   blob=new Blob(chunks,{type:response.headers.get('content-type')||''});
+  }else{blob=await response.blob();if(blob.size>limit)throw Error('Túl nagy kép.')}
+  const cover=await compactFolderCover(blob);
+  if(cover)return {cover,external:false};
+ }catch(e){/* Cross-origin restrictions need not prevent ordinary image display. */}
+ finally{clearTimeout(timeout)}
+ // A direct image can be displayed cross-origin even when local copying is disallowed.
+ await new Promise((ok,no)=>{
+  const img=new Image();let done=false;
+  const finish=valid=>{if(done)return;done=true;clearTimeout(timer);img.onload=null;img.onerror=null;if(valid)ok();else{img.removeAttribute('src');no(Error('A kép nem tölthető be. Másold a kép közvetlen címét, vagy válassz letöltött képfájlt.'))}};
+  const timer=setTimeout(()=>finish(false),10000);
+  img.referrerPolicy='no-referrer';img.onload=()=>finish(!!(img.naturalWidth&&img.naturalHeight));img.onerror=()=>finish(false);img.src=url;
+ });
+ return {cover:url,external:true}
+}
 function manualCoverCandidates(b){
  if(!b||b.demo)return [];
  const primary=[...new Set([b.folderSourceId,b.id].filter(x=>typeof x==='string'&&x))];
@@ -1438,7 +1474,7 @@ async function mutateManualCoverRecords(puts=[],deleteIds=[]){
 }
 async function saveManualCover(b,cover){
  await detailStartup;
- if(!b||b.demo||!folderThumbnail(cover))throw Error('Érvénytelen borítókép.');
+ cover=manualCoverValue(cover);if(!b||b.demo||!cover)throw Error('Érvénytelen borítókép vagy képcím.');
  if(!books.some(other=>other.id===b.id||other.folderSourceId&&other.folderSourceId===b.folderSourceId))throw Error('A könyv már nem található a Könyvespolcon.');
  const id=b.folderSourceId||b.id;
  if(typeof id!=='string'||!id||id.length>8192)throw Error('A könyvet nem sikerült azonosítani.');
@@ -1455,12 +1491,19 @@ let detailDbPromise=null,detailLoadToken=0,detailTitleIndex=new Map(),detailInde
 function detailNorm(value){return String(value||'').toLocaleLowerCase('hu').normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim()}
 function detailKey(title,author){return detailNorm(title)+'|'+detailNorm(author)}
 function matchedDetail(b){const exact=detailRecords.get(detailKey(b.title,b.author));if(exact)return exact;if(detailIndexSize!==detailRecords.size){detailTitleIndex=new Map();for(const [key,r] of detailRecords){const title=detailNorm(r.title);if(!detailTitleIndex.has(title))detailTitleIndex.set(title,[]);detailTitleIndex.get(title).push(key)}detailIndexSize=detailRecords.size}const t=detailNorm(b.title),a=detailNorm(b.author),matches=(detailTitleIndex.get(t)||[]).map(k=>detailRecords.get(k)).filter(r=>!a||!detailNorm(r.author));return matches.length===1?matches[0]:null}
-function detailsOf(b){const m=matchedDetail(b);return {pages:m?.manual?bookPageCount(m.pages):bookPageCount(m?.pages)||bookPageCount(b.pages),description:m?.manual?(m.description||''):m?.description||b.description||'',cover:manualCoverForBook(b)?.cover||safeCover(m?.cover)||safeCover(b.cover)}}
+function detailsOf(b){const m=matchedDetail(b);return {pages:m?.manual?bookPageCount(m.pages):bookPageCount(m?.pages)||bookPageCount(b.pages),description:m?.manual?(m.description||''):m?.description||b.description||'',cover:manualCoverValue(manualCoverForBook(b)?.cover)||safeCover(m?.cover)||safeCover(b.cover)}}
+function applyCoverImage(img,b,url,onFailure){
+ img.referrerPolicy='no-referrer';
+ let fallback='';
+ if(manualCoverURL(url)&&manualCoverURL(manualCoverForBook(b)?.cover)===url){const m=matchedDetail(b);fallback=safeCover(m?.cover)||safeCover(b.cover);if(fallback===url)fallback=''}
+ img.onerror=()=>{if(fallback){const next=fallback;fallback='';img.src=next}else onFailure()};
+ img.src=url
+}
 function detailDB(){if(detailDbPromise)return detailDbPromise;detailDbPromise=new Promise((ok,no)=>{if(!window.indexedDB){no(Error('A helyi metaadattárolás nem elérhető.'));return}const req=indexedDB.open('konyvespolcom_detail_metadata_v1',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('metadata'))req.result.createObjectStore('metadata',{keyPath:'key'})};req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});return detailDbPromise}
 async function loadDetailRecords(){try{const db=await detailDB(),rows=await new Promise((ok,no)=>{const req=db.transaction('metadata','readonly').objectStore('metadata').getAll();req.onsuccess=()=>ok(req.result||[]);req.onerror=()=>no(req.error)});for(const r of rows){if(r.kind==='manualCover'){if(validManualCover(r)&&!purgedIds().has(r.bookId)&&!manualCoverRecords.has(r.bookId))manualCoverRecords.set(r.bookId,r)}else if(!detailRecords.has(r.key))detailRecords.set(r.key,r)}if(currentView==='bookdetail')renderBookDetail();renderShelfSlots()}catch(e){console.warn(e.message)}}
 async function saveDetailRecords(records){for(const r of records){const old=detailRecords.get(r.key)||{};const merged=r.manual?{...old,...r}:old.manual?{...r,...old,cover:old.cover||r.cover||''}:{...old,...r,pages:r.pages||old.pages||0,description:r.description||old.description||'',cover:r.cover||old.cover||''};merged.tags=uniqueTags([...tagList(old.tags),...tagList(r.tags)]);detailRecords.set(r.key,merged)}try{const db=await detailDB();await new Promise((ok,no)=>{const tx=db.transaction('metadata','readwrite'),st=tx.objectStore('metadata');for(const r of records)st.put(detailRecords.get(r.key));tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error)});return true}catch(e){console.warn(e.message);return false}}
 function renderBookDetail(){if(!selected)return;const b=selected,m=detailsOf(b),doc=docCache.get(b.id),host=$('detailCover');host.replaceChildren();$('detailRemove').hidden=!!b.demo;$('detailCoverEdit').hidden=!!b.demo;$('detailCoverEdit').textContent=manualCoverForBook(b)?'🖼 Borító cseréje':m.cover?'🖼 Borító cseréje':'🖼 Borító hozzáadása';
- const fallback=()=>{host.innerHTML='<div class="detail-placeholder"><span>✦</span>'+esc(b.title)+'</div>'};if(m.cover){const img=document.createElement('img');img.alt=b.title+' borítója';img.src=m.cover;img.onerror=fallback;host.append(img)}else fallback();
+ const fallback=()=>{host.innerHTML='<div class="detail-placeholder"><span>✦</span>'+esc(b.title)+'</div>'};if(m.cover){const img=document.createElement('img');img.alt=b.title+' borítója';applyCoverImage(img,b,m.cover,fallback);host.append(img)}else fallback();
  $('detailTitle').textContent=b.title;$('detailAuthor').textContent=b.author||'Ismeretlen szerző';
  let fields=[['Állapot',bookReadingLabel(b)]];if(isBookRead(b))fields.push(['Kiolvasás dátuma',localizedCompletionDate(bookCompletionDate(b))]);$('detailReadingDate').textContent='✏ Állapot szerkesztése';if(m.pages)fields.push(['Oldalszám',m.pages+' oldal']);else if(doc?.kind==='pdf')fields.push(['Oldalszám',doc.count+' oldal']);else if(doc?.kind==='epub')fields.push(['Olvasóban',doc.count+' olvasóoldal'],['Kiadás oldalszáma','Nincs megadva']);else fields.push(['Oldalszám','Nincs megadva']);
  if(b.series)fields.push(['Sorozat',b.series+(b.vol?' – '+b.vol+'. kötet':'')]);
@@ -1477,16 +1520,27 @@ async function openBookDetail(id){const b=books.find(b=>b.id===id);if(!b)return;
 function editBookCover(){
  if(!selected||selected.demo)return;
  const b=selected;
- show('🖼 Borító hozzáadása / cseréje','<p><b>'+esc(b.title)+'</b></p><div class="manual-cover-preview" id="manualCoverPreview"></div><label for="manualCoverFile">Borítóképfájl (JPG, PNG vagy WebP)</label><input id="manualCoverFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"><p class="note">A saját borító a Könyvespolcon marad, és a Calibre-frissítés nem írja felül. Az eredeti könyvfájl és borító nem változik.</p><button class="chip pink" type="button" id="manualCoverSave" disabled>💾 Borító mentése</button>'+(manualCoverForBook(b)?'<button class="chip" type="button" id="manualCoverReset">↶ Automatikus borító visszaállítása</button>':'')+'<button class="chip" type="button" id="manualCoverCancel">Mégse</button><p class="note" role="status" id="manualCoverMessage"></p>');
- const input=$('manualCoverFile'),preview=$('manualCoverPreview'),save=$('manualCoverSave'),reset=$('manualCoverReset'),cancel=$('manualCoverCancel'),message=$('manualCoverMessage');
+ show('🖼 Borító hozzáadása / cseréje','<p><b>'+esc(b.title)+'</b></p><div class="manual-cover-preview" id="manualCoverPreview"></div><label for="manualCoverURL">Kép közvetlen URL-címe</label><input id="manualCoverURL" type="url" inputmode="url" placeholder="https://…" autocomplete="off" spellcheck="false"><button class="chip" type="button" id="manualCoverURLPreview">🔎 URL előnézete</button><label for="manualCoverFile">Vagy válassz képfájlt (JPG, PNG, WebP)</label><input id="manualCoverFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"><p class="note">A saját borítót a Calibre-frissítés nem írja felül. Ha a weboldal nem engedi a kép helyi mentését, az internetes képcím marad meg, így a képhez internetkapcsolat szükséges.</p><button class="chip pink" type="button" id="manualCoverSave" disabled>💾 Borító mentése</button>'+(manualCoverForBook(b)?'<button class="chip" type="button" id="manualCoverReset">↶ Automatikus borító visszaállítása</button>':'')+'<button class="chip" type="button" id="manualCoverCancel">Mégse</button><p class="note" role="status" id="manualCoverMessage"></p>');
+ const input=$('manualCoverFile'),urlInput=$('manualCoverURL'),urlPreview=$('manualCoverURLPreview'),preview=$('manualCoverPreview'),save=$('manualCoverSave'),reset=$('manualCoverReset'),cancel=$('manualCoverCancel'),message=$('manualCoverMessage');
  let pending='',generation=0;
- const draw=cover=>{preview.replaceChildren();if(cover){const image=document.createElement('img');image.alt='Borító előnézete';image.src=cover;preview.append(image)}else{preview.textContent='Nincs borító'}};
- const lock=busy=>{input.disabled=busy;save.disabled=busy||!pending;cancel.disabled=busy;if(reset)reset.disabled=busy};
+ const draw=cover=>{preview.replaceChildren();if(cover){const image=document.createElement('img');image.alt='Borító előnézete';image.referrerPolicy='no-referrer';image.src=cover;preview.append(image)}else{preview.textContent='Nincs borító'}};
+ const lock=busy=>{input.disabled=busy;urlInput.disabled=busy;urlPreview.disabled=busy;save.disabled=busy||!pending;cancel.disabled=busy;if(reset)reset.disabled=busy};
  const refresh=()=>{renderShelfSlots();if(currentView==='bookdetail'&&selected&&manualCoverCandidates(selected).some(id=>manualCoverCandidates(b).includes(id)))renderBookDetail()};
  const complete=messageText=>{refresh();if(message.isConnected){dismiss();if(currentView==='bookdetail'&&$('detailStatus'))$('detailStatus').textContent=messageText}};
  draw(detailsOf(b).cover);
+ const oldURL=manualCoverURL(manualCoverForBook(b)?.cover);if(oldURL)urlInput.value=oldURL;
+ urlInput.oninput=()=>{generation++;pending='';save.disabled=true;message.textContent='Nyomj az URL előnézete gombra.'};
+ urlPreview.onclick=async()=>{
+  const token=++generation;pending='';save.disabled=true;input.value='';message.textContent='A kép ellenőrzése…';
+  try{
+   const result=await prepareCoverURL(urlInput.value);
+   if(token!==generation||!message.isConnected)return;
+   pending=result.cover;draw(pending);save.disabled=false;
+   message.textContent=result.external?'A kép megjeleníthető, de csak a link menthető. A borítóhoz internetkapcsolat szükséges.':'A kép letölthető és helyben menthető.';
+  }catch(e){if(token===generation&&message.isConnected){message.textContent=e.message;draw(detailsOf(b).cover)}}
+ };
  input.onchange=async()=>{
-  const token=++generation,file=input.files?.[0];pending='';save.disabled=true;if(!file)return;
+  const token=++generation,file=input.files?.[0];pending='';save.disabled=true;if(!file)return;urlInput.value='';
   message.textContent='A borító előkészítése…';
   if(file.size>30*1024*1024||!(/\.(jpe?g|png|webp)$/i.test(file.name)||/^image\/(jpeg|png|webp)$/i.test(file.type))){message.textContent='Válassz JPG, PNG vagy WebP képet (legfeljebb 30 MB).';return}
   try{
@@ -1496,7 +1550,7 @@ function editBookCover(){
    pending=cover;draw(cover);message.textContent='A borító menthető.';save.disabled=false;
   }catch(e){if(token===generation&&message.isConnected)message.textContent=e.message}
  };
- save.onclick=async()=>{if(!pending)return;lock(true);message.textContent='Borító mentése…';try{await saveManualCover(b,pending);complete('A saját borító elmentve.')}catch(e){if(message.isConnected){message.textContent='A borító nem változott: '+e.message;lock(false)}}};
+ save.onclick=async()=>{if(!pending)return;lock(true);message.textContent='Borító mentése…';try{const external=!!manualCoverURL(pending);await saveManualCover(b,pending);complete(external?'A saját borító URL-címe elmentve.':'A saját borító elmentve.')}catch(e){if(message.isConnected){message.textContent='A borító nem változott: '+e.message;lock(false)}}};
  if(reset)reset.onclick=async()=>{if(!confirm('Visszaállítod az automatikus borítót? A saját borítókép az alkalmazásból törlődik.'))return;lock(true);try{await resetManualCover(b);complete('Az automatikus borító visszaállítva.')}catch(e){if(message.isConnected){message.textContent='A visszaállítás nem sikerült: '+e.message;lock(false)}}};
  cancel.onclick=dismiss;
 }
